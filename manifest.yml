@@ -2,7 +2,6 @@ modules:
   confluence:globalPage:
     - key: launch-proof-home
       resource: main
-      render: native
       resolver:
         function: resolver
       title: Launch Proof
@@ -10,7 +9,6 @@ modules:
   jira:issuePanel:
     - key: launch-proof-jira-panel
       resource: main
-      render: native
       resolver:
         function: resolver
       title: Launch Proof
@@ -20,7 +18,7 @@ modules:
       handler: index.handler
 resources:
   - key: main
-    path: src/frontend/index.jsx
+    path: static/frontend/dist
 app:
   id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
   runtime:
