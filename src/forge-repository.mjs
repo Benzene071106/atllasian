@@ -1,0 +1,57 @@
+const ENTITY='lp-claim';
+const MAX_BYTES=120000;
+const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
+const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
+function key(w,c){check(validId(w)&&validId(c),'Invalid record ID');return 'claim:'+w+':'+c;}
+function workspaceKey(id){check(validId(id),'Invalid workspace ID');return 'workspace:'+id;}
+function encode(c){
+  const payload=JSON.stringify(c);
+  check(Number.isSafeInteger(c.version)&&c.version>0&&c.version<=2147483647,'Invalid claim version');
+  check(Buffer.byteLength(payload,'utf8')<=MAX_BYTES,'Claim history exceeds demo storage limit');
+  return {workspaceId:c.workspaceId,claimId:c.id,revisionVersion:c.version,payload};
+}
+function decode(row,w,c){
+  if(!row)return undefined;
+  const value=JSON.parse(row.payload);
+  check(row.workspaceId===w&&row.claimId===c&&value.workspaceId===w&&value.id===c&&row.revisionVersion===value.version,'Stored claim identity mismatch');
+  return value;
+}
+// All storage writes use the current installation's namespace. No process-local locks.
+export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditions}){
+  const entity=()=>kvs.entity(ENTITY);
+  return {
+    async getWorkspace(id){const w=await kvs.get(workspaceKey(id));if(w)check(w.id===id,'Stored workspace identity mismatch');return w;},
+    async insertWorkspace(w){
+      const k=workspaceKey(w.id);
+      try{await kvs.set(k,w,{keyPolicy:'FAIL_IF_EXISTS'});return true;}
+      catch(e){if(await kvs.get(k))return false;throw e;}
+    },
+    async getClaim(w,c){return decode(await entity().get(key(w,c)),w,c);},
+    async insertClaim(c){
+      const k=key(c.workspaceId,c.id),value=encode(c);
+      try{await entity().set(k,value,{keyPolicy:'FAIL_IF_EXISTS'});return true;}
+      catch(e){if(await entity().get(k))return false;throw e;}
+    },
+    async compareAndSet(w,c,expected,next){
+      const k=key(w,c);
+      check(next.workspaceId===w&&next.id===c&&next.version===expected+1,'Invalid claim transition');
+      const value=encode(next);
+      try{
+        await kvs.transact().set(k,value,{entityName:ENTITY,conditions:new Filter().and('revisionVersion',FilterConditions.equalTo(expected))}).execute();
+        return true;
+      }catch(e){
+        const current=await entity().get(k);
+        if(!current||current.revisionVersion!==expected)return false;
+        throw e;
+      }
+    },
+    async listClaimIds(w,cursor){
+      check(validId(w),'Invalid workspace ID');
+      let q=entity().query().index('by-workspace',{partition:[w]}).limit(10);
+      if(cursor)q=q.cursor(cursor);
+      const page=await q.getMany();
+      const ids=page.results.filter(r=>r.value.workspaceId===w&&validId(r.value.claimId)).map(r=>r.value.claimId);
+      return {ids,nextCursor:page.nextCursor??null};
+    }
+  };
+}
