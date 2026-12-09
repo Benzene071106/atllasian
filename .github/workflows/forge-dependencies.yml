@@ -23,3 +23,5 @@ jobs:
       - run: npm ls --depth=0
       - run: node --check src/index.js
       - run: npm test
+      - run: npm run build
+      - run: test -f static/frontend/dist/index.html
