@@ -50,3 +50,4 @@ permissions:
   scopes:
     - read:jira-work
     - storage:app
+    - read:page:confluence
