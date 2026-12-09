@@ -1,4 +1,5 @@
 import { createClaim, transition } from './workflow.mjs';
+import { verify } from './verification.mjs';
 import { collectEvidence } from './jira.mjs';
 import { randomUUID } from 'node:crypto';
 
@@ -43,8 +44,9 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
     },
     async get({workspaceId,claimId}) {
       const {c}=await load(workspaceId,claimId);
-      await accessible(c.requirements);
-      return summary(c);
+      const evidence = await accessible(c.requirements);
+      const live = verify(c.requirements,evidence);
+      return {...summary(c),storedApprovalState:c.approvalState,approvalState:c.approvalState==='APPROVED' && live.state!=='PASS'?'NEEDS_REVIEW':c.approvalState,verificationState:live.state,requirements:structuredClone(c.requirements),verification:live,authorId:c.authorId};
     },
     async command({workspaceId,claimId,action,expectedVersion,wording,requirements}) {
       const {w,c}=await load(workspaceId,claimId);
