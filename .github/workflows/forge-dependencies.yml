@@ -1,0 +1,25 @@
+name: Forge dependency validation
+on:
+  push:
+    branches:
+      - feature/forge-foundation
+  pull_request:
+    paths:
+      - package.json
+      - manifest.yml
+      - src/**
+      - .github/workflows/forge-dependencies.yml
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm ls --depth=0
+      - run: node --check src/index.js
+      - run: npm test
