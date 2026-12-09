@@ -1,1 +1,23 @@
-{"name":"launch-proof-core","version":"0.1.0","private":true,"type":"module","scripts":{"test":"node --test"},"engines":{"node":">=22"}}
+{
+  "name": "launch-proof",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "node --test",
+    "build": "vite build static/frontend --base=./ --outDir dist"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@forge/api": "8.5.0",
+    "@forge/resolver": "2.0.2",
+    "@forge/bridge": "7.5.0",
+    "react": "18.2.0",
+    "react-dom": "18.2.0"
+  },
+  "devDependencies": {
+    "vite": "7.2.2"
+  }
+}
