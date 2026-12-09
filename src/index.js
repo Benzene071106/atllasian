@@ -1,18 +1,57 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
+import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue } from './jira.mjs';
+import { createForgeRepository } from './forge-repository.mjs';
+import { createWorkspaceService } from './workspace-service.mjs';
+import { createClaimService } from './claim-service.mjs';
 
-const resolver = new Resolver();
-
-resolver.define('readIssue', async ({ payload, context }) => {
-  if (!context?.accountId) throw new Error('Sign in to Atlassian to continue');
-  // This resolver never accepts an account ID, URL, or permissions from the client.
-  return readIssue(
-    reference => api.asUser().requestJira(route`/rest/api/3/issue/${reference}?fields=status,fixVersions`, {
-      headers: { Accept: 'application/json' }
-    }),
-    payload?.reference
-  );
+const resolver=new Resolver();
+const repository=createForgeRepository({kvs,Filter,FilterConditions,WhereConditions});
+const requestIssue=reference=>api.asUser().requestJira(route`/rest/api/3/issue/${reference}?fields=status,fixVersions`,{headers:{Accept:'application/json'}});
+async function readPage(id){
+  const response=await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`,{headers:{Accept:'application/json'}});
+  if(!response.ok)return null;
+  const page=await response.json();
+  return {id:String(page.id),status:page.status};
+}
+function services(context){
+  const actorId=context?.accountId;
+  if(!actorId)throw Error('Authentication required');
+  const workspaces=createWorkspaceService({repository,actorId,readPage});
+  const claims=createClaimService({repository:{...repository,getWorkspace:id=>workspaces.get(id)},requestIssue,actorId});
+  return {actorId,workspaces,claims};
+}
+function requirementsFor(w,requirements){
+  if(!Array.isArray(requirements)||requirements.length<2||requirements.length>10)throw Error('Use one to five evidence issues');
+  const groups=new Map();
+  for(const r of requirements){
+    if(!r||typeof r.issueId!=='string'||!/^\d{1,32}$/.test(r.issueId)||typeof r.expected!=='string'||!/^\d{1,32}$/.test(r.expected)||!['status','fixVersion'].includes(r.field))throw Error('Use numeric Jira issue, status and release IDs');
+    if(r.field==='fixVersion'&&r.expected!==w.targetReleaseId)throw Error('Evidence must match the workspace target release');
+    const fields=groups.get(r.issueId)||new Set();
+    if(fields.has(r.field))throw Error('Duplicate evidence field');
+    fields.add(r.field);groups.set(r.issueId,fields);
+  }
+  if([...groups.values()].some(fields=>fields.size!==2))throw Error('Each issue requires status and release evidence');
+  return requirements;
+}
+const publicErrors=/^(Authentication required|Invalid (workspace|Confluence|release|claim|wording|requirements|requirement)|Reviewer must|Confluence page unavailable|Workspace not accessible|Claim not accessible|Author required|Jira evidence unavailable|Claim ID collision|Workspace ID collision|Stale claim version|Action not authorized|Claim archived|Evidence must pass|Cannot submit|Authorized reviewer|Concurrent update|Duplicate|Use one to five|Use numeric Jira|Evidence must match|Each issue requires|Claim history exceeds)/;
+function define(name,fn){
+  resolver.define(name,async({payload,context})=>{
+    try{return {ok:true,data:await fn(services(context),payload??{})};}
+    catch(e){const message=String(e?.message||'');return {ok:false,error:publicErrors.test(message)?message:'Operation failed. Retry or check app permissions.'};}
+  });
+}
+// Preserve original smoke test API contract.
+resolver.define('readIssue',async({payload,context})=>{
+  if(!context?.accountId)throw Error('Authentication required');
+  return readIssue(requestIssue,payload?.reference);
 });
-
-export const handler = resolver.getDefinitions();
+define('session',async s=>({accountId:s.actorId}));
+define('createWorkspace',(s,p)=>s.workspaces.create(p));
+define('getWorkspace',(s,p)=>s.workspaces.get(p.workspaceId));
+define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
+define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
+define('getClaim',(s,p)=>s.claims.get(p));
+define('claimCommand',async(s,p)=>{if(p.action==='REVISE'){const w=await s.workspaces.get(p.workspaceId);requirementsFor(w,p.requirements);}return s.claims.command(p);});
+export const handler=resolver.getDefinitions();

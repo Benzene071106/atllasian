@@ -23,6 +23,24 @@ app:
   id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
   runtime:
     name: nodejs22.x
+  storage:
+    entities:
+      - name: lp-claim
+        attributes:
+          workspaceId:
+            type: string
+          claimId:
+            type: string
+          revisionVersion:
+            type: integer
+          payload:
+            type: string
+        indexes:
+          - name: by-workspace
+            partition:
+              - workspaceId
+            range:
+              - claimId
   compatibility:
     confluence:
       required: true
@@ -31,3 +49,5 @@ app:
 permissions:
   scopes:
     - read:jira-work
+    - storage:app
+    - read:page:confluence

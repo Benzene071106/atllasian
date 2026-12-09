@@ -2,6 +2,7 @@ import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {invoke, view} from '@forge/bridge';
 import './style.css';
+import ClaimWorkspace from './ClaimWorkspace.jsx';
 
 function App() {
   const [reference,setReference] = useState('');
@@ -31,7 +32,8 @@ function App() {
         {result?.state==='AVAILABLE' && <div className="notice good"><strong>Jira evidence received</strong><dl><dt>Issue</dt><dd>{result.evidence.key} ({result.evidence.id})</dd><dt>Status</dt><dd>{result.evidence.statusName} ({result.evidence.statusId})</dd><dt>Fix versions</dt><dd>{result.evidence.fixVersions.map(v=>v.name+' ('+v.id+')').join(', ') || 'None'}</dd></dl></div>}
       </div>
     </section>
-    <footer>Development build • Evidence reader, not the final claim dashboard.</footer>
+    <ClaimWorkspace/>
+    <footer>Development build • Manual verification and review; automatic monitoring pending.</footer>
   </main>;
 }
 view.theme.enable().catch(()=>{});
