@@ -43,10 +43,16 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
       return summary(c);
     },
     async get({workspaceId,claimId}) {
-      const {c}=await load(workspaceId,claimId);
+      const {w,c}=await load(workspaceId,claimId);
       const evidence = await accessible(c.requirements);
       const live = verify(c.requirements,evidence);
-      return {...summary(c),storedApprovalState:c.approvalState,approvalState:c.approvalState==='APPROVED' && live.state!=='PASS'?'NEEDS_REVIEW':c.approvalState,verificationState:live.state,requirements:structuredClone(c.requirements),verification:live,authorId:c.authorId};
+      let current=c;
+      const canRecheck=(c.authorId===actorId&&w.authorIds?.includes(actorId))||(c.authorId!==actorId&&w.reviewerIds?.includes(actorId));
+      if(canRecheck&&['APPROVED','PENDING_REVIEW'].includes(c.approvalState)&&live.state==='FAIL'){
+        current=transition(c,{action:'RECHECK',expectedVersion:c.version},{actorId,reviewerIds:w.reviewerIds,evidence,now:clock()});
+        ensure(await repository.compareAndSet(workspaceId,claimId,c.version,current),'Concurrent update; reload claim');
+      }
+      return {...summary(current),storedApprovalState:current.approvalState,approvalState:current.approvalState==='APPROVED' && live.state!=='PASS'?'NEEDS_REVIEW':current.approvalState,verificationState:live.state,requirements:structuredClone(current.requirements),verification:live,authorId:current.authorId};
     },
     async command({workspaceId,claimId,action,expectedVersion,wording,requirements}) {
       const {w,c}=await load(workspaceId,claimId);
