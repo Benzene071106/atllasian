@@ -1,5 +1,7 @@
 const ENTITY='lp-claim';
 const MAX_BYTES=120000;
+// Reserve space for a fail-closed invalidation even when audit history is large.
+const ACTIVE_MAX_BYTES=64000;
 const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
 const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
 function key(w,c){check(validId(w)&&validId(c),'Invalid record ID');return 'claim:'+w+':'+c;}
@@ -7,7 +9,8 @@ function workspaceKey(id){check(validId(id),'Invalid workspace ID');return 'work
 function encode(c){
   const payload=JSON.stringify(c);
   check(Number.isSafeInteger(c.version)&&c.version>0&&c.version<=2147483647,'Invalid claim version');
-  check(Buffer.byteLength(payload,'utf8')<=MAX_BYTES,'Claim history exceeds demo storage limit');
+  const max=['APPROVED','PENDING_REVIEW'].includes(c.approvalState)?ACTIVE_MAX_BYTES:MAX_BYTES;
+  check(Buffer.byteLength(payload,'utf8')<=max,'Claim history exceeds demo storage limit');
   return {workspaceId:c.workspaceId,claimId:c.id,revisionVersion:c.version,payload};
 }
 function decode(row,w,c){
@@ -49,7 +52,7 @@ export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditio
       check(!after||typeof after==='string'&&after.startsWith('claim:'),'Invalid scan checkpoint');
       const q=entity().query().index('by-key').where(after?WhereConditions.greaterThan(after):WhereConditions.beginsWith('claim:')).limit(Math.max(1,Math.min(10,limit)));
       const page=await q.getMany();
-      return page.results.filter(r=>r.key.startsWith('claim:')&&validId(r.value.workspaceId)&&validId(r.value.claimId)).map(r=>({key:r.key,workspaceId:r.value.workspaceId,claimId:r.value.claimId}));
+      return page.results.map(r=>{const w=r.value?.workspaceId,c=r.value?.claimId;return validId(w)&&validId(c)&&key(w,c)===r.key?{key:r.key,workspaceId:w,claimId:c}:{key:r.key,invalid:true};});
     },
     async listClaimIds(w,cursor){
       check(validId(w),'Invalid workspace ID');
