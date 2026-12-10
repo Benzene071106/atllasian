@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
+    "test:forge-runtime": "node scripts/forge-runtime-smoke.mjs",
     "build": "vite build static/frontend --base=./ --outDir dist"
   },
   "engines": {
@@ -19,7 +20,8 @@
     "@forge/kvs": "2.1.3"
   },
   "devDependencies": {
-    "vite": "7.3.8"
+    "vite": "7.3.8",
+    "webpack": "5.109.2"
   },
   "overrides": {
     "prosemirror-view": "1.42.3",

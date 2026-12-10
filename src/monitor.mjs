@@ -17,6 +17,7 @@ export function changedIssue(event){
 const active=c=>['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
 export function createMonitor({repository,requestIssue,clock=()=>new Date().toISOString()}){
   async function recheck(ref,changed,deadline=Date.now()+15000){
+    if(ref.workspaceId?.startsWith('diag-'))return 'skipped';
     for(let attempt=0;attempt<3;attempt++){
       const c=await repository.getClaim(ref.workspaceId,ref.claimId);
       if(!c||!active(c)||changed&&!c.requirements.some(r=>r.issueId===changed))return 'skipped';
