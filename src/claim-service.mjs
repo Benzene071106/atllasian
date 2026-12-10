@@ -52,7 +52,7 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
         current=transition(c,{action:'RECHECK',expectedVersion:c.version},{actorId,reviewerIds:w.reviewerIds,evidence,now:clock()});
         ensure(await repository.compareAndSet(workspaceId,claimId,c.version,current),'Concurrent update; reload claim');
       }
-      return {...summary(current),storedApprovalState:current.approvalState,approvalState:current.approvalState==='APPROVED' && live.state!=='PASS'?'NEEDS_REVIEW':current.approvalState,verificationState:live.state,requirements:structuredClone(current.requirements),verification:live,authorId:current.authorId};
+      return {...summary(current),storedApprovalState:current.approvalState,approvalState:current.approvalState==='APPROVED' && live.state!=='PASS'?'NEEDS_REVIEW':current.approvalState,verificationState:live.state,requirements:structuredClone(current.requirements),verification:live,authorId:current.authorId,audit:current.audit.map(({version,action,actorId,at,before,after,revisionNumber})=>({version,action,actorId,at,before,after,revisionNumber}))};
     },
     async command({workspaceId,claimId,action,expectedVersion,wording,requirements}) {
       const {w,c}=await load(workspaceId,claimId);
@@ -63,12 +63,9 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
       ensure(allowed,'Action not authorized');
       ensure(c.approvalState!=='ARCHIVED','Claim archived');
       const now=clock();
-      let evidence;
-      if(action==='RECHECK') {
-        // Unavailable evidence must invalidate rather than leave a stale approval active.
-        evidence=await collectEvidence(requestIssue,c.requirements);
-      } else {
-        evidence=await accessible(c.requirements);
+      // User-specific access loss must not mutate shared approval state. The trusted monitor handles unavailable app evidence.
+      const evidence=await accessible(c.requirements);
+      {
         if(action==='REVISE') {
           // Validate new revision before fetching any new Jira IDs.
           const revised=transition(c,{action,expectedVersion,wording,requirements},{actorId,reviewerIds:w.reviewerIds,evidence,now});
