@@ -62,7 +62,7 @@ const monitor=createMonitor({repository,requestIssue:reference=>api.asApp().requ
 export async function jiraChanged(event){
   const changed=changedIssue(event);
   if(!changed)return;
-  const result=await monitor.sweep({changed,maxClaims:100});
+  const result=await monitor.sweep({changed,maxClaims:100,deadline:Date.now()+18000});
   // Do not log claim wording, evidence IDs or user data.
   console.log('Launch Proof Jira event',JSON.stringify({scanned:result.scanned,invalidated:result.invalidated,failed:result.failed,complete:result.complete}));
 }
