@@ -11,7 +11,11 @@ function encode(c){
   check(Number.isSafeInteger(c.version)&&c.version>0&&c.version<=2147483647,'Invalid claim version');
   const max=['APPROVED','PENDING_REVIEW'].includes(c.approvalState)?ACTIVE_MAX_BYTES:MAX_BYTES;
   check(Buffer.byteLength(payload,'utf8')<=max,'Claim history exceeds demo storage limit');
-  return {workspaceId:c.workspaceId,claimId:c.id,revisionVersion:c.version,payload};
+  const active=['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
+  const ids=active?[...new Set((c.requirements||[]).map(r=>r.issueId))]:[];
+  check(ids.length<=5&&ids.every(id=>typeof id==='string'&&/^\d{1,32}$/.test(id)),'Invalid indexed evidence IDs');
+  return {workspaceId:c.workspaceId,claimId:c.id,revisionVersion:c.version,payload,
+    scanKey:key(c.workspaceId,c.id),...Object.fromEntries(Array.from({length:5},(_,i)=>['issue'+(i+1),ids[i]||'-']))};
 }
 function decode(row,w,c){
   if(!row)return undefined;
@@ -53,6 +57,25 @@ export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditio
       const q=entity().query().index('by-key').where(after?WhereConditions.greaterThan(after):WhereConditions.beginsWith('claim:')).limit(Math.max(1,Math.min(10,limit)));
       const page=await q.getMany();
       return page.results.map(r=>{const w=r.value?.workspaceId,c=r.value?.claimId;return validId(w)&&validId(c)&&key(w,c)===r.key?{key:r.key,workspaceId:w,claimId:c}:{key:r.key,invalid:true};});
+    },
+    async scanAffected(issueId,after,limit=10){
+      check(typeof issueId==='string'&&/^\d{1,32}$/.test(issueId),'Invalid indexed issue ID');
+      check(!after||typeof after==='string'&&after.startsWith('claim:'),'Invalid scan checkpoint');
+      const count=Math.max(1,Math.min(10,limit));
+      const found=new Map();
+      // All five indexes share the same unique, stable range key. Merge their
+      // first N rows before returning N results, so a checkpoint skips none.
+      for(let i=1;i<=5;i++){
+        let q=entity().query().index('by-issue-'+i,{partition:[issueId]}).limit(count);
+        if(after)q=q.where(WhereConditions.greaterThan(after));
+        const page=await q.getMany();
+        for(const r of page.results){
+          const w=r.value?.workspaceId,c=r.value?.claimId;
+          const valid=validId(w)&&validId(c)&&key(w,c)===r.key&&r.value.scanKey===r.key;
+          found.set(r.key,valid?{key:r.key,workspaceId:w,claimId:c}:{key:r.key,invalid:true});
+        }
+      }
+      return [...found.values()].sort((a,b)=>a.key<b.key?-1:a.key>b.key?1:0).slice(0,count);
     },
     async listClaimIds(w,cursor){
       check(validId(w),'Invalid workspace ID');
