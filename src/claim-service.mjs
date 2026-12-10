@@ -44,7 +44,14 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
     },
     async get({workspaceId,claimId}) {
       const {w,c}=await load(workspaceId,claimId);
-      const evidence = await accessible(c.requirements);
+      let evidence;
+      try { evidence=await accessible(c.requirements); }
+      catch(e){
+        if(e.message==='Jira evidence unavailable or inaccessible'&&c.authorId===actorId&&w.authorIds?.includes(actorId)){
+          return {id:c.id,workspaceId:c.workspaceId,version:c.version,authorId:c.authorId,unavailable:true,recoveryAllowed:c.approvalState!=='ARCHIVED'};
+        }
+        throw e;
+      }
       const live = verify(c.requirements,evidence);
       let current=c;
       const canRecheck=(c.authorId===actorId&&w.authorIds?.includes(actorId))||(c.authorId!==actorId&&w.reviewerIds?.includes(actorId));
@@ -64,15 +71,16 @@ export function createClaimService({repository,requestIssue,actorId,clock=()=>ne
       ensure(c.approvalState!=='ARCHIVED','Claim archived');
       const now=clock();
       // User-specific access loss must not mutate shared approval state. The trusted monitor handles unavailable app evidence.
-      const evidence=await accessible(c.requirements);
-      {
-        if(action==='REVISE') {
-          // Validate new revision before fetching any new Jira IDs.
-          const revised=transition(c,{action,expectedVersion,wording,requirements},{actorId,reviewerIds:w.reviewerIds,evidence,now});
-          await accessible(revised.requirements);
-        }
+      let next;
+      if(action==='REVISE'){
+        // Author can replace deleted or inaccessible links without reading old evidence.
+        // Old wording/history is not returned; the replacement is an unapproved revision.
+        next=transition(c,{action,expectedVersion,wording,requirements},{actorId,reviewerIds:w.reviewerIds,evidence:new Map(),now});
+        await accessible(next.requirements);
+      } else {
+        const evidence=action==='ARCHIVE'?new Map():await accessible(c.requirements);
+        next=transition(c,{action,expectedVersion,wording,requirements},{actorId,reviewerIds:w.reviewerIds,evidence,now});
       }
-      const next=transition(c,{action,expectedVersion,wording,requirements},{actorId,reviewerIds:w.reviewerIds,evidence,now});
       if(next.version!==c.version) ensure(await repository.compareAndSet(workspaceId,claimId,c.version,next),'Concurrent update; reload claim');
       // Do not expose historical or current evidence values when a Jira read fails.
       return {id:next.id,version:next.version,approvalState:next.approvalState,verificationState:next.verification.state};
