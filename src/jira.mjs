@@ -12,7 +12,7 @@ export async function readIssue(requestIssue, reference) {
       return {state:'UNKNOWN',reason:'Incomplete Jira evidence'};
     }
     if (/^[0-9]+$/.test(reference) && issue.id !== reference) return {state:'UNKNOWN',reason:'Unexpected issue identity'};
-    return {state:'AVAILABLE', evidence:{id:issue.id,key:issue.key,statusId:fields.status.id,statusName:fields.status.name ?? fields.status.id,fixVersionIds:fields.fixVersions.map(v=>v.id),fixVersions:fields.fixVersions.map(v=>({id:v.id,name:v.name ?? v.id}))}};
+    return {state:'AVAILABLE', evidence:{id:issue.id,key:issue.key,statusId:fields.status.id,statusName:fields.status.name ?? fields.status.id,fixVersionIds:[...new Set(fields.fixVersions.map(v=>v.id))].sort(),fixVersions:fields.fixVersions.map(v=>({id:v.id,name:v.name ?? v.id}))}};
   } catch {
     return {state:'UNKNOWN',reason:'Jira evidence could not be retrieved'};
   }
