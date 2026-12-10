@@ -45,6 +45,12 @@ export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditio
         throw e;
       }
     },
+    async scanClaims(after,limit=10){
+      check(!after||typeof after==='string'&&after.startsWith('claim:'),'Invalid scan checkpoint');
+      const q=entity().query().index('by-key').where(after?WhereConditions.greaterThan(after):WhereConditions.beginsWith('claim:')).limit(Math.max(1,Math.min(10,limit)));
+      const page=await q.getMany();
+      return page.results.filter(r=>r.key.startsWith('claim:')&&validId(r.value.workspaceId)&&validId(r.value.claimId)).map(r=>({key:r.key,workspaceId:r.value.workspaceId,claimId:r.value.claimId}));
+    },
     async listClaimIds(w,cursor){
       check(validId(w),'Invalid workspace ID');
       let q=entity().query().index('by-workspace',{partition:[w]}).limit(10);
