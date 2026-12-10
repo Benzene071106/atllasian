@@ -23,7 +23,7 @@ function App() {
   }
   return <main>
     <header><span className="mark" aria-hidden="true">LP</span><div><h1>Launch Proof</h1><p>Verify before you promise.</p></div></header>
-    <section className="card"><span className="eyebrow">FOUNDATION CHECK</span><h2>Connect engineering evidence</h2>
+    <section className="card"><span className="eyebrow">JIRA EVIDENCE</span><h2>Connect engineering evidence</h2>
       <p>Read the current status and release assignments of a Jira issue. No Jira data is changed.</p>
       <form onSubmit={check}><label htmlFor="reference">Jira issue key or ID</label><div className="fields"><input id="reference" value={reference} onChange={e=>setReference(e.target.value)} placeholder="e.g. LP-1" maxLength={80} disabled={busy} required/><button disabled={busy || !reference.trim()}>{busy?'Checking…':'Read Jira evidence'}</button></div></form>
       <div role="status" aria-live="polite">
@@ -33,7 +33,7 @@ function App() {
       </div>
     </section>
     <ClaimWorkspace/>
-    <footer>Development build • Manual verification and review; automatic monitoring pending.</footer>
+    <footer>Development build • Event monitoring and scheduled reconciliation require live validation.</footer>
   </main>;
 }
 view.theme.enable().catch(()=>{});
