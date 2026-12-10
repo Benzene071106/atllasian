@@ -8,7 +8,7 @@ export async function readIssue(requestIssue, reference) {
     if (!response.ok) return {state:'UNKNOWN', reason:[401,403,404].includes(response.status) ? 'Evidence unavailable or access denied' : 'Jira request failed'};
     const issue = await response.json();
     const fields = issue?.fields;
-    if (typeof issue?.id !== 'string' || !issue.id || typeof issue?.key !== 'string' || !issue.key || typeof fields?.status?.id !== 'string' || !fields.status.id || !Array.isArray(fields.fixVersions) || !fields.fixVersions.every(v => typeof v?.id === 'string' && v.id)) {
+    if (typeof issue?.id !== 'string' || !issue.id || issue.id.length > 32 || typeof issue?.key !== 'string' || !issue.key || issue.key.length > 80 || typeof fields?.status?.id !== 'string' || !fields.status.id || fields.status.id.length > 32 || !fields.status.id.trim() || !Array.isArray(fields.fixVersions) || fields.fixVersions.length > 50 || !fields.fixVersions.every(v => typeof v?.id === 'string' && v.id.trim() && v.id.length <= 32)) {
       return {state:'UNKNOWN',reason:'Incomplete Jira evidence'};
     }
     if (/^[0-9]+$/.test(reference) && issue.id !== reference) return {state:'UNKNOWN',reason:'Unexpected issue identity'};
