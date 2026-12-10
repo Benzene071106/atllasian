@@ -1,0 +1,32 @@
+name: Repeated reliability loop
+on:
+  push:
+    branches:
+      - feature/reliability-loop
+      - develop
+      - main
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 3 * * *'
+permissions:
+  contents: read
+concurrency:
+  group: reliability-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  repeat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '26']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: node scripts/reliability-loop.mjs
+        env:
+          LP_CYCLES: ${{ github.event_name == 'schedule' && '5' || '3' }}

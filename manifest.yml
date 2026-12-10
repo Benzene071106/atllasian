@@ -50,12 +50,49 @@ app:
             type: integer
           payload:
             type: string
+          scanKey:
+            type: string
+          issue1:
+            type: string
+          issue2:
+            type: string
+          issue3:
+            type: string
+          issue4:
+            type: string
+          issue5:
+            type: string
         indexes:
           - name: by-workspace
             partition:
               - workspaceId
             range:
               - claimId
+          - name: by-issue-1
+            partition:
+              - issue1
+            range:
+              - scanKey
+          - name: by-issue-2
+            partition:
+              - issue2
+            range:
+              - scanKey
+          - name: by-issue-3
+            partition:
+              - issue3
+            range:
+              - scanKey
+          - name: by-issue-4
+            partition:
+              - issue4
+            range:
+              - scanKey
+          - name: by-issue-5
+            partition:
+              - issue5
+            range:
+              - scanKey
   compatibility:
     confluence:
       required: true

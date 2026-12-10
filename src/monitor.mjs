@@ -22,7 +22,10 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
       if(!c||!active(c)||changed&&!c.requirements.some(r=>r.issueId===changed))return 'skipped';
       const evidence=await collectEvidence(requestIssue,c.requirements,{deadline});
       const next=transition(c,{action:'RECHECK',expectedVersion:c.version},{actorId:null,system:true,reviewerIds:[],evidence,now:clock()});
-      if(next.version===c.version)return 'unchanged';
+      if(next.version===c.version){
+        if(ref.needsIndex&&typeof repository.ensureIndexed==='function'&&Date.now()<deadline)await repository.ensureIndexed(c);
+        return 'unchanged';
+      }
       if(Date.now()>=deadline)throw new EvidenceBudgetExceeded();
       if(await repository.compareAndSet(c.workspaceId,c.id,c.version,next))return next.approvalState==='NEEDS_REVIEW'?'invalidated':'updated';
       // Reload both claim and current Jira evidence before retrying.
@@ -31,8 +34,21 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
   }
   async function sweep({after,changed,maxClaims=20,deadline=Date.now()+40000}={}){
     const totals={scanned:0,skipped:0,unchanged:0,invalidated:0,updated:0,failed:0,after:after||null,complete:false};
+    let useIndex=Boolean(changed&&typeof repository.scanAffected==='function');
     while(totals.scanned<maxClaims&&Date.now()<deadline){
-      const page=await repository.scanClaims(totals.after,Math.min(10,maxClaims-totals.scanned));
+      const limit=Math.min(10,maxClaims-totals.scanned);
+      let page;
+      if(useIndex){
+        try{page=await repository.scanAffected(changed,totals.after,limit);}
+        catch{
+          // Newly deployed indexes may not yet be available. Restart an initial
+          // scan rather than skip older matching keys; scheduled reconciliation
+          // remains the fallback for subsequent failures.
+          if(totals.scanned||totals.after)throw Error('Dependency index unavailable during scan');
+          useIndex=false;
+        }
+      }
+      if(!useIndex)page=await repository.scanClaims(totals.after,limit);
       if(!page.length){totals.complete=true;totals.after=null;break;}
       for(const ref of page){
         if(Date.now()>=deadline)return totals;
