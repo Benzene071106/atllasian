@@ -1,7 +1,7 @@
 import Resolver from '@forge/resolver';
 import api, { route } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
-import { readIssue } from './jira.mjs';
+import { readIssue, withDeadline } from './jira.mjs';
 import { createForgeRepository } from './forge-repository.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { createClaimService } from './claim-service.mjs';
@@ -11,10 +11,12 @@ const resolver=new Resolver();
 const repository=createForgeRepository({kvs,Filter,FilterConditions,WhereConditions});
 const requestIssue=reference=>api.asUser().requestJira(route`/rest/api/3/issue/${reference}?fields=status,fixVersions`,{headers:{Accept:'application/json'}});
 async function readPage(id){
+  try{return await withDeadline(async()=>{
   const response=await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${id}`,{headers:{Accept:'application/json'}});
   if(!response.ok)return null;
   const page=await response.json();
   return {id:String(page.id),status:page.status};
+  });}catch{return null;}
 }
 function services(context){
   const actorId=context?.accountId;
