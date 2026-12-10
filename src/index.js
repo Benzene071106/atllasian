@@ -1,4 +1,4 @@
-import Resolver from '@forge/resolver';
+import ResolverImport from '@forge/resolver';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -9,6 +9,8 @@ import { changedIssue, createMonitor } from './monitor.mjs';
 
 import {validationAllowed,runCloudValidation} from './cloud-validation.mjs';
 
+// The CommonJS SDK exposes its constructor under .default in ESM bundles.
+const Resolver=ResolverImport.default ?? ResolverImport;
 const resolver=new Resolver();
 const repository=createForgeRepository({kvs,Filter,FilterConditions,WhereConditions});
 const requestIssue=reference=>api.asUser().requestJira(route`/rest/api/3/issue/${reference}?fields=status,fixVersions`,{headers:{Accept:'application/json'}});
