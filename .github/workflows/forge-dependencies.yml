@@ -2,12 +2,16 @@ name: Forge dependency validation
 on:
   push:
     branches:
-      - feature/forge-foundation
+      - 'feature/**'
+      - develop
+      - main
   pull_request:
     paths:
       - package.json
       - manifest.yml
       - src/**
+      - static/**
+      - tests/**
       - .github/workflows/forge-dependencies.yml
 permissions:
   contents: read
@@ -22,6 +26,7 @@ jobs:
       - run: npm install --no-audit --no-fund
       - run: npm ls --depth=0
       - run: node --check src/index.js
+      - run: node --input-type=module -e "import('@forge/kvs').then(m=>{for(const k of ['kvs','Filter','FilterConditions','WhereConditions'])if(!m[k])throw Error('Missing SDK export '+k)})"
       - run: npm test
       - run: npm run build
       - run: test -f static/frontend/dist/index.html
