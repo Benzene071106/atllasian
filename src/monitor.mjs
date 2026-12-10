@@ -1,0 +1,46 @@
+import {collectEvidence} from './jira.mjs';
+import {transition} from './workflow.mjs';
+
+const issueId = value => typeof value === 'string' && /^\d{1,32}$/.test(value);
+const relevantFields=new Set(['status','fixversions','fixversion']);
+export function changedIssue(event){
+  if(!['avi:jira:updated:issue','avi:jira:deleted:issue'].includes(event?.eventType))return null;
+  const id=event.issue?.id;
+  if(!issueId(id))return null;
+  if(event.eventType==='avi:jira:deleted:issue')return id;
+  const items=event.changelog?.items;
+  // Missing or unfamiliar changelog details must never suppress verification.
+  if(!Array.isArray(items)||!items.length)return id;
+  if(items.some(i=>typeof i?.fieldId!=='string' && typeof i?.field!=='string'))return id;
+  return items.some(i=>[i.fieldId,i.field].some(f=>typeof f==='string'&&relevantFields.has(f.toLowerCase().replace(/\s/g,''))))?id:null;
+}
+const active=c=>['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
+export function createMonitor({repository,requestIssue,clock=()=>new Date().toISOString()}){
+  async function recheck(ref,changed){
+    for(let attempt=0;attempt<3;attempt++){
+      const c=await repository.getClaim(ref.workspaceId,ref.claimId);
+      if(!c||!active(c)||changed&&!c.requirements.some(r=>r.issueId===changed))return 'skipped';
+      const evidence=await collectEvidence(requestIssue,c.requirements);
+      const next=transition(c,{action:'RECHECK',expectedVersion:c.version},{actorId:null,system:true,reviewerIds:[],evidence,now:clock()});
+      if(next.version===c.version)return 'unchanged';
+      if(await repository.compareAndSet(c.workspaceId,c.id,c.version,next))return next.approvalState==='NEEDS_REVIEW'?'invalidated':'updated';
+      // Reload both claim and current Jira evidence before retrying.
+    }
+    throw new Error('Concurrent monitoring update');
+  }
+  async function sweep({after,changed,maxClaims=20,deadline=Date.now()+40000}={}){
+    const totals={scanned:0,skipped:0,unchanged:0,invalidated:0,updated:0,failed:0,after:after||null,complete:false};
+    while(totals.scanned<maxClaims&&Date.now()<deadline){
+      const page=await repository.scanClaims(totals.after,Math.min(10,maxClaims-totals.scanned));
+      if(!page.length){totals.complete=true;totals.after=null;break;}
+      for(const ref of page){
+        if(Date.now()>=deadline)return totals;
+        try{totals[await recheck(ref,changed)]++;}
+        catch{totals.failed++;}
+        totals.scanned++;totals.after=ref.key;
+      }
+    }
+    return totals;
+  }
+  return {recheck,sweep};
+}

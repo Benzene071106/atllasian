@@ -5,6 +5,7 @@ import { readIssue } from './jira.mjs';
 import { createForgeRepository } from './forge-repository.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { createClaimService } from './claim-service.mjs';
+import { changedIssue, createMonitor } from './monitor.mjs';
 
 const resolver=new Resolver();
 const repository=createForgeRepository({kvs,Filter,FilterConditions,WhereConditions});
@@ -55,3 +56,20 @@ define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);
 define('getClaim',(s,p)=>s.claims.get(p));
 define('claimCommand',async(s,p)=>{if(p.action==='REVISE'){const w=await s.workspaces.get(p.workspaceId);requirementsFor(w,p.requirements);}return s.claims.command(p);});
 export const handler=resolver.getDefinitions();
+
+// These handlers are invoked only by Forge, not exposed as UI resolver actions.
+const monitor=createMonitor({repository,requestIssue:reference=>api.asApp().requestJira(route`/rest/api/3/issue/${reference}?fields=status,fixVersions`,{headers:{Accept:'application/json'}})});
+export async function jiraChanged(event){
+  const changed=changedIssue(event);
+  if(!changed)return;
+  const result=await monitor.sweep({changed,maxClaims:100});
+  // Do not log claim wording, evidence IDs or user data.
+  console.log('Launch Proof Jira event',JSON.stringify({scanned:result.scanned,invalidated:result.invalidated,failed:result.failed,complete:result.complete}));
+}
+export async function reconcile(){
+  const checkpoint=await kvs.get('monitor:checkpoint');
+  const result=await monitor.sweep({after:typeof checkpoint?.after==='string'?checkpoint.after:undefined,maxClaims:30,deadline:Date.now()+90000});
+  await kvs.set('monitor:checkpoint',{after:result.after||'',checkedAt:new Date().toISOString()});
+  console.log('Launch Proof reconciliation',JSON.stringify({scanned:result.scanned,invalidated:result.invalidated,failed:result.failed,complete:result.complete}));
+  return {statusCode:200,body:'Reconciliation finished'};
+}

@@ -13,9 +13,24 @@ modules:
         function: resolver
       title: Launch Proof
       icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+  trigger:
+    - key: lp-jira-change
+      function: jira-change
+      events:
+        - avi:jira:updated:issue
+        - avi:jira:deleted:issue
+  scheduledTrigger:
+    - key: lp-reconcile
+      function: reconcile
+      interval: fiveMinute
   function:
     - key: resolver
       handler: index.handler
+    - key: jira-change
+      handler: index.jiraChanged
+    - key: reconcile
+      handler: index.reconcile
+      timeoutSeconds: 120
 resources:
   - key: main
     path: static/frontend/dist
