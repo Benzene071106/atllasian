@@ -1,4 +1,4 @@
-import {collectEvidence} from './jira.mjs';
+import {collectEvidence,EvidenceBudgetExceeded} from './jira.mjs';
 import {transition} from './workflow.mjs';
 
 const issueId = value => typeof value === 'string' && /^\d{1,32}$/.test(value);
@@ -16,13 +16,14 @@ export function changedIssue(event){
 }
 const active=c=>['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
 export function createMonitor({repository,requestIssue,clock=()=>new Date().toISOString()}){
-  async function recheck(ref,changed){
+  async function recheck(ref,changed,deadline=Date.now()+15000){
     for(let attempt=0;attempt<3;attempt++){
       const c=await repository.getClaim(ref.workspaceId,ref.claimId);
       if(!c||!active(c)||changed&&!c.requirements.some(r=>r.issueId===changed))return 'skipped';
-      const evidence=await collectEvidence(requestIssue,c.requirements);
+      const evidence=await collectEvidence(requestIssue,c.requirements,{deadline});
       const next=transition(c,{action:'RECHECK',expectedVersion:c.version},{actorId:null,system:true,reviewerIds:[],evidence,now:clock()});
       if(next.version===c.version)return 'unchanged';
+      if(Date.now()>=deadline)throw new EvidenceBudgetExceeded();
       if(await repository.compareAndSet(c.workspaceId,c.id,c.version,next))return next.approvalState==='NEEDS_REVIEW'?'invalidated':'updated';
       // Reload both claim and current Jira evidence before retrying.
     }
@@ -36,8 +37,8 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
       for(const ref of page){
         if(Date.now()>=deadline)return totals;
         if(typeof ref?.key!=='string'||(totals.after!==null&&ref.key<=totals.after))throw Error('Storage checkpoint did not advance');
-        try{if(ref.invalid)throw Error('Invalid stored scan row');totals[await recheck(ref,changed)]++;}
-        catch{totals.failed++;}
+        try{if(ref.invalid)throw Error('Invalid stored scan row');totals[await recheck(ref,changed,deadline)]++;}
+        catch(e){if(e instanceof EvidenceBudgetExceeded)return totals;totals.failed++;}
         totals.scanned++;totals.after=ref.key;
       }
     }
