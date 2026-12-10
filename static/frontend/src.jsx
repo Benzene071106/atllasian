@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {invoke, view} from '@forge/bridge';
 import './style.css';
 import ClaimWorkspace from './ClaimWorkspace.jsx';
+import CloudValidation from './CloudValidation.jsx';
 
 function App() {
   const [reference,setReference] = useState('');
@@ -33,6 +34,7 @@ function App() {
       </div>
     </section>
     <ClaimWorkspace/>
+    <CloudValidation/>
     <footer>Development build • Event monitoring and scheduled reconciliation require live validation.</footer>
   </main>;
 }
