@@ -1,0 +1,26 @@
+name: Dependency compatibility
+on:
+  push:
+    branches:
+      - feature/dependency-compatibility
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  compat:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22','26']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - run: npm install --no-audit --no-fund
+      - run: node scripts/dependency-compatibility.mjs
+      - run: npm audit --audit-level=low
+        if: always()
+      - run: npm run build
