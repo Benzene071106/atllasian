@@ -1,11 +1,13 @@
 import Resolver from '@forge/resolver';
-import api, { route } from '@forge/api';
+import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
 import { createForgeRepository } from './forge-repository.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { createClaimService } from './claim-service.mjs';
 import { changedIssue, createMonitor } from './monitor.mjs';
+
+import {validationAllowed,runCloudValidation} from './cloud-validation.mjs';
 
 const resolver=new Resolver();
 const repository=createForgeRepository({kvs,Filter,FilterConditions,WhereConditions});
@@ -57,6 +59,16 @@ define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return 
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
 define('claimCommand',async(s,p)=>{if(p.action==='REVISE'){const w=await s.workspaces.get(p.workspaceId);requirementsFor(w,p.requirements);}return s.claims.command(p);});
+function canValidate(context){
+  return validationAllowed({environmentType:getAppContext().environmentType,accountId:context?.accountId,allowedAccount:process.env.LP_VALIDATION_ACCOUNT});
+}
+resolver.define('validationStatus',async({context})=>({enabled:canValidate(context)}));
+resolver.define('runCloudValidation',async({context})=>{
+  if(!canValidate(context))return {ok:false,error:'Development diagnostic not authorized'};
+  const report=await runCloudValidation({repository,kvs});
+  console.log('LP_CLOUD_VALIDATION',JSON.stringify(report));
+  return report;
+});
 export const handler=resolver.getDefinitions();
 
 // These handlers are invoked only by Forge, not exposed as UI resolver actions.
