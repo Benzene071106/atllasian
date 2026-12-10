@@ -2,10 +2,11 @@
 export function verify(requirements, evidence) {
   if (!Array.isArray(requirements)) return {state:'UNKNOWN',results:[]};
   if (!(evidence instanceof Map)) evidence = new Map();
-  const results = requirements.map(r => {
+  const results = Array.from(requirements, r => {
+    if (!r || typeof r !== 'object') return {requirementId:null,issueId:null,expected:null,actual:null,state:'UNKNOWN'};
     const issue = evidence.get(r.issueId);
     const actual = r.field === 'status' ? issue?.statusId : r.field === 'fixVersion' ? issue?.fixVersionIds : undefined;
-    const valid = typeof r.expected === 'string' && r.expected.length > 0 && ((r.field === 'status' && typeof actual === 'string' && actual.trim().length > 0) || (r.field === 'fixVersion' && Array.isArray(actual) && actual.every(x => typeof x === 'string' && x.trim().length > 0)));
+    const valid = typeof r.expected === 'string' && r.expected.trim().length > 0 && ((r.field === 'status' && typeof actual === 'string' && actual.trim().length > 0) || (r.field === 'fixVersion' && Array.isArray(actual) && Array.from(actual).every(x => typeof x === 'string' && x.trim().length > 0)));
     const state = !valid ? 'UNKNOWN' : (Array.isArray(actual) ? actual.includes(r.expected) : actual === r.expected) ? 'PASS' : 'FAIL';
     return { requirementId: r.id, issueId: r.issueId, expected: r.expected, actual: actual ?? null, state };
   });
