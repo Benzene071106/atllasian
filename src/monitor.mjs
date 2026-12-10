@@ -11,7 +11,7 @@ export function changedIssue(event){
   const items=event.changelog?.items;
   // Missing or unfamiliar changelog details must never suppress verification.
   if(!Array.isArray(items)||!items.length)return id;
-  if(items.some(i=>typeof i?.fieldId!=='string' && typeof i?.field!=='string'))return id;
+  if(Array.from(items).some(i=>typeof i?.fieldId!=='string' && typeof i?.field!=='string'))return id;
   return items.every(i=>[i.fieldId,i.field].filter(f=>typeof f==='string').every(f=>irrelevantFields.has(f.toLowerCase().replace(/\s/g,''))))?null:id;
 }
 const active=c=>['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
@@ -35,6 +35,7 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
       if(!page.length){totals.complete=true;totals.after=null;break;}
       for(const ref of page){
         if(Date.now()>=deadline)return totals;
+        if(typeof ref?.key!=='string'||(totals.after!==null&&ref.key<=totals.after))throw Error('Storage checkpoint did not advance');
         try{if(ref.invalid)throw Error('Invalid stored scan row');totals[await recheck(ref,changed)]++;}
         catch{totals.failed++;}
         totals.scanned++;totals.after=ref.key;
