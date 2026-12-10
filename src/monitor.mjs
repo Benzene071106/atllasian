@@ -2,7 +2,7 @@ import {collectEvidence} from './jira.mjs';
 import {transition} from './workflow.mjs';
 
 const issueId = value => typeof value === 'string' && /^\d{1,32}$/.test(value);
-const relevantFields=new Set(['status','fixversions','fixversion']);
+const irrelevantFields=new Set(['description','summary','assignee','reporter','priority','labels','comment','duedate','environment','attachment']);
 export function changedIssue(event){
   if(!['avi:jira:updated:issue','avi:jira:deleted:issue'].includes(event?.eventType))return null;
   const id=event.issue?.id;
@@ -12,7 +12,7 @@ export function changedIssue(event){
   // Missing or unfamiliar changelog details must never suppress verification.
   if(!Array.isArray(items)||!items.length)return id;
   if(items.some(i=>typeof i?.fieldId!=='string' && typeof i?.field!=='string'))return id;
-  return items.some(i=>[i.fieldId,i.field].some(f=>typeof f==='string'&&relevantFields.has(f.toLowerCase().replace(/\s/g,''))))?id:null;
+  return items.every(i=>[i.fieldId,i.field].filter(f=>typeof f==='string').every(f=>irrelevantFields.has(f.toLowerCase().replace(/\s/g,''))))?null:id;
 }
 const active=c=>['APPROVED','PENDING_REVIEW'].includes(c.approvalState);
 export function createMonitor({repository,requestIssue,clock=()=>new Date().toISOString()}){
