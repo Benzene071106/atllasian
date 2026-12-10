@@ -8,7 +8,7 @@ function validateRevision(wording, requirements) {
   ensure(Array.isArray(requirements) && requirements.length > 0 && requirements.length <= 40, 'Invalid requirements');
   const ids = new Set();
   for (const r of requirements) {
-    ensure(r && nonempty(r.id) && nonempty(r.issueId) && nonempty(r.expected) && ['status', 'fixVersion'].includes(r.field), 'Invalid requirement');
+    ensure(r && nonempty(r.id) && r.id.length <= 100 && nonempty(r.issueId) && r.issueId.length <= 80 && nonempty(r.expected) && r.expected.length <= 80 && ['status', 'fixVersion'].includes(r.field), 'Invalid requirement');
     ensure(!ids.has(r.id), 'Duplicate requirement ID');
     ids.add(r.id);
   }
