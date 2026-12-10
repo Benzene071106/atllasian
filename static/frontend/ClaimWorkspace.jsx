@@ -8,11 +8,12 @@ export default function ClaimWorkspace(){
   const [ids,setIds]=useState([]),[cards,setCards]=useState([]),[cursor,setCursor]=useState(null),[claimId,setClaimId]=useState(''),[claim,setClaim]=useState(null);
   const [wording,setWording]=useState(''),[issues,setIssues]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
   useEffect(()=>{api('session').then(setSession).catch(()=>setError('Unable to load authenticated session.'));},[]);
+  function clearDraft(){setWording('');setIssues('');setStatus('');}
   function clearProtected(){setClaim(null);setCards([]);setIds([]);setCursor(null);}
   async function run(fn){if(busy)return;setBusy(true);setError('');setMessage('');try{await fn()}catch(e){
     const msg=e.message||'Request failed';
     if(/not accessible|page unavailable|authentication required|evidence unavailable|stale claim version|concurrent update/i.test(msg))clearProtected();
-    if(/workspace not accessible|page unavailable|authentication required/i.test(msg))setW(null);
+    if(/workspace not accessible|page unavailable|authentication required/i.test(msg)){clearDraft();setClaimId('');setW(null);}
     setError(msg);
   }finally{setBusy(false)}}
   async function list(id,next,selected){
@@ -28,7 +29,7 @@ export default function ClaimWorkspace(){
     setCursor(p.nextCursor);
     if(selected){const current=loaded.find(c=>c.id===selected);if(current&&!current.unavailable||current?.recoveryAllowed)setClaim(current);else if(!current){try{setClaim(await api('getClaim',{workspaceId:id,claimId:selected}))}catch{setClaim(null)}}}
   }
-  async function openWorkspace(id){setW(null);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);const data=await api('getWorkspace',{workspaceId:id});setW(data);setWorkspaceId(data.id);await list(data.id);}
+  async function openWorkspace(id){clearDraft();setW(null);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);const data=await api('getWorkspace',{workspaceId:id});setW(data);setWorkspaceId(data.id);await list(data.id);}
   async function loadClaim(id,wid=w.id){setClaim(null);setClaimId(id);const data=await api('getClaim',{workspaceId:wid,claimId:id});setClaim(data);setCards(old=>[...old.filter(c=>c.id!==data.id),data]);return data;}
   function createWorkspace(e){e.preventDefault();run(async()=>{const data=await api('createWorkspace',{name,pageId:pageId.trim(),targetReleaseId:release.trim(),reviewerId:reviewer.trim()});setW(data);setWorkspaceId(data.id);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);setMessage('Workspace saved. Share its ID with your assigned reviewer.');});}
   function save(e){e.preventDefault();run(async()=>{const requirements=reqs(issues,status,w.targetReleaseId);const c=await api('createClaim',{workspaceId:w.id,wording,requirements});setClaimId(c.id);setIds(old=>[...new Set([c.id,...old])]);setWording('');setIssues('');setStatus('');await loadClaim(c.id);setMessage('Claim saved.');});}
@@ -53,7 +54,7 @@ export default function ClaimWorkspace(){
       <p className="small">Workspace ID: {w.id}</p>
       <div className="metrics">{[['Loaded claims',cards.length],['Verified & approved',cards.filter(c=>c.approvalState==='APPROVED'&&c.verificationState==='PASS').length],['Needs review',cards.filter(c=>c.approvalState==='NEEDS_REVIEW').length],['Unavailable',cards.filter(c=>c.unavailable).length]].map(([label,n])=><div className="metric" key={label}><span>{label}</span><strong>{n}</strong></div>)}</div>
       <p className="small">Counts cover loaded claims only. Refresh for the latest evidence; automation can update stored approvals between visits.</p>
-      <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null)}}>Close workspace</button></div>
+      <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{clearDraft();setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null)}}>Close workspace</button></div>
       {w.authorIds.includes(session?.accountId)&&<form onSubmit={save}>
         <h3>Register a claim</h3><label htmlFor="wording">Exact marketing wording</label><textarea id="wording" maxLength={2000} required value={wording} onChange={e=>setWording(e.target.value)}/>
         <label htmlFor="evidence-ids">Jira issue IDs (comma separated, up to five)</label><input id="evidence-ids" required value={issues} onChange={e=>setIssues(e.target.value)} placeholder="Use the evidence reader above"/>
