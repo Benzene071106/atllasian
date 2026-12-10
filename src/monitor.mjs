@@ -35,7 +35,7 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
       if(!page.length){totals.complete=true;totals.after=null;break;}
       for(const ref of page){
         if(Date.now()>=deadline)return totals;
-        try{totals[await recheck(ref,changed)]++;}
+        try{if(ref.invalid)throw Error('Invalid stored scan row');totals[await recheck(ref,changed)]++;}
         catch{totals.failed++;}
         totals.scanned++;totals.after=ref.key;
       }
