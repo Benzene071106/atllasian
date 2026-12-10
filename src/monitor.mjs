@@ -32,7 +32,10 @@ export function createMonitor({repository,requestIssue,clock=()=>new Date().toIS
   async function sweep({after,changed,maxClaims=20,deadline=Date.now()+40000}={}){
     const totals={scanned:0,skipped:0,unchanged:0,invalidated:0,updated:0,failed:0,after:after||null,complete:false};
     while(totals.scanned<maxClaims&&Date.now()<deadline){
-      const page=await repository.scanClaims(totals.after,Math.min(10,maxClaims-totals.scanned));
+      const limit=Math.min(10,maxClaims-totals.scanned);
+      const page=changed&&typeof repository.scanAffected==='function'
+        ? await repository.scanAffected(changed,totals.after,limit)
+        : await repository.scanClaims(totals.after,limit);
       if(!page.length){totals.complete=true;totals.after=null;break;}
       for(const ref of page){
         if(Date.now()>=deadline)return totals;
