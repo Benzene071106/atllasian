@@ -1,0 +1,34 @@
+name: Forge dependency validation
+on:
+  push:
+    branches:
+      - 'feature/**'
+      - develop
+      - main
+  pull_request:
+    paths:
+      - package.json
+      - manifest.yml
+      - src/**
+      - static/**
+      - tests/**
+      - scripts/forge-runtime-smoke.mjs
+      - .github/workflows/forge-dependencies.yml
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-audit --no-fund
+      - run: npm ls --depth=0
+      - run: node --check src/index.js
+      - run: npm run test:forge-runtime
+      - run: node --input-type=module -e "import('@forge/kvs').then(m=>{for(const k of ['kvs','Filter','FilterConditions','WhereConditions'])if(!m[k])throw Error('Missing SDK export '+k)})"
+      - run: npm test
+      - run: npm run build
+      - run: test -f static/frontend/dist/index.html

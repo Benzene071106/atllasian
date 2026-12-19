@@ -1,11 +1,21 @@
 # Launch Proof
 
-Verify before you promise.
+Launch Proof helps product marketers catch stale customer promises before email handoff. It connects independently approved launch wording in Confluence to Jira release evidence. Rovo retrieves the approved wording for the selected claim, and Inbox Proof checks the uploaded email, including its subject and hidden preview.
 
-An Atlassian Forge application connecting marketing claims in Confluence to explicit Jira evidence requirements. Human approval is invalidated selectively when supporting evidence fails. Rovo will assist with revisions, not approval.
+## Try it
+
+Open **Confluence → Apps → Launch Proof → Try the PDF slip** for a sample walkthrough. In an approved workspace, compare single and paired Jira slips, open a single-issue Rovo explanation, or copy a contingency handoff for the release team. Run Inbox Proof on the exact queued email at send time. See the [synthetic email fixtures](docs/judge-fixtures/) for examples.
 
 ## Development
 
-Core logic uses Node.js 22+ and the built-in test runner. Run `npm test` after the core files are added. Forge deployment is not yet configured.
+Use Node.js 22 and run:
 
-See `docs/CHECKPOINTS.md` for delivery gates. No dates restrict implementation.
+```sh
+npm ci
+npm ci --prefix static/frontend/inbox --ignore-scripts
+npm test
+npm run test:forge-runtime
+npm run build
+```
+
+The build writes the Forge frontend to `static/frontend/dist`. The checked-in manifest has a placeholder app ID. Use the approved registered app ID when preparing a deployment.
