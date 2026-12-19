@@ -4,6 +4,7 @@ modules:
       name: Launch Proof Release Check
       description: Shows the launch wording that still has reviewer approval and current Jira evidence.
       conversationStarters:
+        - What can marketing still send if PDF slips?
         - What wording is approved for launch after a release change?
         - Rehearse what happens if a Jira issue misses this launch.
         - Which release slip scenarios still need an approved fallback?
