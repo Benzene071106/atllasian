@@ -15,9 +15,10 @@ assert.equal(webpackVersion, '5.109.2', 'Use the webpack version pinned for this
 const entry = path.join(appRoot, 'src', 'index.js');
 
 async function verifyEntry(runtime, label) {
-  for (const name of ['handler', 'jiraChanged', 'reconcile']) {
+  for (const name of ['handler', 'jiraChanged', 'reconcile', 'rovoLaunchCopy']) {
     assert.equal(typeof runtime[name], 'function', `${label}: missing ${name} export`);
   }
+  assert.equal((await runtime.rovoLaunchCopy({ workspaceId: 'example' }, {})).status, 'HOLD');
   const event = {
     call: { functionKey: 'session', payload: {} },
     context: { accountId: 'spoofed-context-account' }

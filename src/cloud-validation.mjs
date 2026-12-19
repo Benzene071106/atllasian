@@ -25,9 +25,13 @@ export async function runCloudValidation({repository,kvs,deadline=Date.now()+180
   try{
     await kvs.set(lock,{runId:workspaceId},{keyPolicy:'FAIL_IF_EXISTS'});acquired=true;
     const numeric='9'+BigInt('0x'+id().replaceAll('-','').slice(0,20)).toString().padStart(25,'0');
-    const requirements=[{id:'status',issueId:numeric,field:'status',expected:'3'},{id:'version',issueId:numeric,field:'fixVersion',expected:'20'}];
+    const issueIds=Array.from({length:5},(_,slot)=>numeric+(slot+1));
+    const requirements=issueIds.flatMap((issueId,slot)=>[
+      {id:`status-${slot+1}`,issueId,field:'status',expected:'3'},
+      {id:`version-${slot+1}`,issueId,field:'fixVersion',expected:'20'}
+    ]);
     const now=new Date().toISOString();
-    const evidence=new Map([[numeric,{statusId:'3',fixVersionIds:['20']}]]);
+    const evidence=new Map(issueIds.map(issueId=>[issueId,{statusId:'3',fixVersionIds:['20']}]));
     let c=createClaim({id:claimId,workspaceId,authorId:'diagnostic-author',wording:'Synthetic storage probe',requirements},now);
     await step('Insert and strongly consistent read',async()=>{
       attempted=true;insist(await repository.insertClaim(c),'Insert rejected');
@@ -51,9 +55,13 @@ export async function runCloudValidation({repository,kvs,deadline=Date.now()+180
     await step('Workspace and issue indexes',async()=>{
       for(let attempt=0;attempt<3;attempt++){
         if(Date.now()+2000>=deadline)throw Error('Index visibility budget exceeded');
-        const byWorkspace=await repository.listClaimIds(workspaceId);
-        const affected=await repository.scanAffected(numeric,null,10);
-        if(byWorkspace.ids.includes(claimId)&&affected.some(r=>r.key===key))return {attempts:attempt+1};
+        const [byWorkspace,byIssue]=await Promise.all([
+          repository.listClaimIds(workspaceId),
+          Promise.all(issueIds.map(issueId=>repository.scanAffected(issueId,null,10)))
+        ]);
+        if(byWorkspace.ids.includes(claimId)&&byIssue.every(results=>results.some(r=>r.key===key&&!r.invalid))){
+          return {attempts:attempt+1,issueSlotsVerified:issueIds.length};
+        }
         await wait(300);
       }
       throw Error('Index result not visible');

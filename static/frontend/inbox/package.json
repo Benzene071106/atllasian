@@ -1,0 +1,6 @@
+{
+  "dependencies": {
+    "parse5": "7.3.0",
+    "postal-mime": "4.2.1"
+  }
+}

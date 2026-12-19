@@ -1,4 +1,5 @@
 import ResolverImport from '@forge/resolver';
+import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -22,12 +23,14 @@ async function readPage(id){
   return {id:String(page.id),status:page.status};
   });}catch{return null;}
 }
+export const rovoLaunchCopy = createLaunchCopyAction(services);
+
 function services(context){
   const actorId=context?.accountId;
   if(!actorId)throw Error('Authentication required');
   const workspaces=createWorkspaceService({repository,actorId,readPage});
   const claims=createClaimService({repository:{...repository,getWorkspace:id=>workspaces.get(id)},requestIssue,actorId});
-  return {actorId,workspaces,claims};
+  return {actorId,workspaces,claims,extension:context.extension};
 }
 function requirementsFor(w,requirements){
   if(!Array.isArray(requirements)||requirements.length<2||requirements.length>10)throw Error('Use one to five evidence issues');
@@ -42,7 +45,7 @@ function requirementsFor(w,requirements){
   if([...groups.values()].some(fields=>fields.size!==2))throw Error('Each issue requires status and release evidence');
   return requirements;
 }
-const publicErrors=/^(Authentication required|Invalid (workspace|Confluence|release|claim|wording|requirements|requirement)|Reviewer must|Confluence page unavailable|Workspace not accessible|Claim not accessible|Author required|Jira evidence unavailable|Claim ID collision|Workspace ID collision|Stale claim version|Action not authorized|Claim archived|Evidence must pass|Cannot submit|Authorized reviewer|Concurrent update|Duplicate|Use one to five|Use numeric Jira|Evidence must match|Each issue requires|Claim history exceeds)/;
+const publicErrors=/^(Authentication required|Invalid (workspace|Confluence|release|claim|wording|requirements|requirement|copy cursor|fallback)|Fallback |Reviewer must|Confluence page unavailable|Workspace not accessible|Workspace is not linked|Claim not accessible|Author required|Jira evidence unavailable|Claim ID collision|Workspace ID collision|Stale claim version|Action not authorized|Claim archived|Evidence must pass|Cannot submit|Authorized reviewer|Concurrent update|Duplicate|Use one to five|Use numeric Jira|Evidence must match|Each issue requires|Claim history exceeds)/;
 function define(name,fn){
   resolver.define(name,async({payload,context})=>{
     try{return {ok:true,data:await fn(services(context),payload??{})};}
@@ -60,6 +63,16 @@ define('getWorkspace',(s,p)=>s.workspaces.get(p.workspaceId));
 define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
+define('listRehearsalIssues',(s,p)=>s.claims.listRehearsalIssues(p));
+define('compareReleaseSlips',async(s,{workspaceId,claimId})=>{
+  const {pageId}=await s.workspaces.get(workspaceId);
+  return s.claims.launchCopy({workspaceId,pageId,claimId,rehearseAll:true});
+});
+define('getLaunchReadyCopy',(s,p)=>{
+  const pageId=s.extension?.content?.id;
+  if(s.extension?.type!=='confluence:contentAction'||typeof pageId!=='string'||!/^\d{1,32}$/.test(pageId)) throw Error('Confluence page unavailable');
+  return s.claims.launchCopy({workspaceId:p.workspaceId,pageId,cursor:p.cursor});
+});
 define('claimCommand',async(s,p)=>{if(p.action==='REVISE'){const w=await s.workspaces.get(p.workspaceId);requirementsFor(w,p.requirements);}return s.claims.command(p);});
 function canValidate(context){
   return validationAllowed({environmentType:getAppContext().environmentType,accountId:context?.accountId,allowedAccount:process.env.LP_VALIDATION_ACCOUNT});

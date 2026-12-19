@@ -1,9 +1,10 @@
 import { verify, recheck } from './verification.mjs';
+import { validateFallbackEmail } from './fallback-email.mjs';
 
 const nonempty = value => typeof value === 'string' && value.trim().length > 0;
 const ensure = (condition, message) => { if (!condition) throw new Error(message); };
 
-function validateRevision(wording, requirements) {
+function validateRevision(wording, requirements, fallbackEmail) {
   ensure(nonempty(wording) && wording.length <= 2000, 'Invalid wording');
   ensure(Array.isArray(requirements) && requirements.length > 0 && requirements.length <= 40, 'Invalid requirements');
   const ids = new Set();
@@ -12,13 +13,13 @@ function validateRevision(wording, requirements) {
     ensure(!ids.has(r.id), 'Duplicate requirement ID');
     ids.add(r.id);
   }
-  return { wording: wording.trim(), requirements: requirements.map(({id, issueId, expected, field}) => ({id, issueId, expected, field})) };
+  return { wording: wording.trim(), ...(fallbackEmail === undefined ? {} : {fallbackEmail: validateFallbackEmail(fallbackEmail, wording)}), requirements: requirements.map(({id, issueId, expected, field}) => ({id, issueId, expected, field})) };
 }
 
 // Actor and workspace membership must come from a trusted backend, never the client payload.
-export function createClaim({id, workspaceId, authorId, wording, requirements}, now) {
+export function createClaim({id, workspaceId, authorId, wording, requirements, fallbackEmail}, now) {
   ensure([id, workspaceId, authorId, now].every(nonempty), 'Invalid claim metadata');
-  const revision = validateRevision(wording, requirements);
+  const revision = validateRevision(wording, requirements, fallbackEmail);
   return { id, workspaceId, authorId, ...structuredClone(revision), version: 1, revisionNumber: 1,
     approvalState: 'DRAFT', activeApprovalId: null, verification: {state:'NOT_CHECKED', results:[]},
     revisions: [{number:1, ...structuredClone(revision), actorId:authorId, at:now}], approvals: [],
@@ -39,8 +40,9 @@ export function transition(claim, command, context) {
   switch (action) {
     case 'REVISE': {
       ensure(author, 'Author required');
-      const revision = validateRevision(command.wording, command.requirements);
+      const revision = validateRevision(command.wording, command.requirements, command.fallbackEmail);
       c.revisionNumber += 1;
+      delete c.fallbackEmail;
       Object.assign(c, structuredClone(revision), {approvalState:'DRAFT', activeApprovalId:null, verification:{state:'NOT_CHECKED',results:[]}});
       c.revisions.push({number:c.revisionNumber,...structuredClone(revision),actorId,at:now});
       break;
@@ -56,7 +58,8 @@ export function transition(claim, command, context) {
       ensure(reviewer && before === 'PENDING_REVIEW', 'Authorized reviewer and pending claim required');
       c.verification = verify(c.requirements, evidence);
       ensure(action === 'REJECT' || c.verification.state === 'PASS', 'Evidence must pass');
-      const decision = {id: c.id + ':decision:' + (c.version+1), revisionNumber:c.revisionNumber, reviewerId:actorId, decision:action, wording:c.wording, evidence:structuredClone(c.verification), at:now};
+      ensure(action !== 'APPROVE' || !c.fallbackEmail || command.reviewedFallbackEmail === true, 'Fallback email must be reviewed in the current app');
+      const decision = {id: c.id + ':decision:' + (c.version+1), revisionNumber:c.revisionNumber, reviewerId:actorId, decision:action, wording:c.wording, ...(c.fallbackEmail ? {fallbackEmail:structuredClone(c.fallbackEmail)} : {}), evidence:structuredClone(c.verification), at:now};
       c.approvals.push(decision);
       c.approvalState = action === 'APPROVE' ? 'APPROVED' : 'REJECTED';
       c.activeApprovalId = action === 'APPROVE' ? decision.id : null;

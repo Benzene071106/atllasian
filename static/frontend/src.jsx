@@ -4,8 +4,10 @@ import {invoke, view} from '@forge/bridge';
 import './style.css';
 import ClaimWorkspace from './ClaimWorkspace.jsx';
 import CloudValidation from './CloudValidation.jsx';
+import LaunchCopy from './LaunchCopy.jsx';
+import { HeldClaimReview } from './HeldClaimReview.jsx';
 
-function App() {
+function App({siteUrl}) {
   const [reference,setReference] = useState('');
   const [result,setResult] = useState(null);
   const [busy,setBusy] = useState(false);
@@ -33,10 +35,20 @@ function App() {
         {result?.state==='AVAILABLE' && <div className="notice good"><strong>Jira evidence received</strong><dl><dt>Issue</dt><dd>{result.evidence.key} ({result.evidence.id})</dd><dt>Status</dt><dd>{result.evidence.statusName} ({result.evidence.statusId})</dd><dt>Fix versions</dt><dd>{result.evidence.fixVersions.map(v=>v.name+' ('+v.id+')').join(', ') || 'None'}</dd></dl></div>}
       </div>
     </section>
-    <ClaimWorkspace/>
+    <ClaimWorkspace siteUrl={siteUrl} evidence={result?.state==='AVAILABLE' ? result.evidence : null}/>
     <CloudValidation/>
-    <footer>Development build • Event monitoring and scheduled reconciliation require live validation.</footer>
+    <footer>Launch Proof rechecks pending and approved claims when their Jira evidence changes.</footer>
   </main>;
 }
 view.theme.enable().catch(()=>{});
-createRoot(document.getElementById('root')).render(<App/>);
+const root=createRoot(document.getElementById('root'));
+view.getContext().then(async context=>{
+  if (context.moduleKey === 'launch-proof-home' && view.createHistory) {
+    const history = await view.createHistory().catch(() => null);
+    if (history?.location.pathname.startsWith('/review/')) {
+      root.render(<HeldClaimReview pathname={history.location.pathname} siteUrl={context.siteUrl}/>);
+      return;
+    }
+  }
+  root.render(context.moduleKey==='launch-proof-copy'?<LaunchCopy/>:<App siteUrl={context.siteUrl}/>);
+}).catch(()=>root.render(<App/>));
