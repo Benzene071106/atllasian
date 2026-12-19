@@ -22,7 +22,10 @@ export async function rehearseClaimSlip({ baseline, issueKey, issueKeys = [issue
   if (!projected?.fallbackFor) {
     return result('HOLD', 'No current reviewer-approved fallback was verified for this slip.');
   }
-  return projected.fallbackEmail
-    ? result('EMAIL_FALLBACK_READY', 'The exact fallback email has reviewer approval and its retained Jira evidence passes.')
-    : result('COPY_ONLY', 'Fallback wording has approval. The exact email still needs reviewer approval.');
+  return {
+    ...(projected.fallbackEmail
+      ? result('EMAIL_FALLBACK_READY', 'The exact fallback email has reviewer approval and its retained Jira evidence passes.')
+      : result('COPY_ONLY', 'Fallback wording has approval. The exact email still needs reviewer approval.')),
+    retainedIssueKeys: [...new Set(projected.issueKeys)].sort()
+  };
 }

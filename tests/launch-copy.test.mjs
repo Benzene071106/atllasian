@@ -172,6 +172,8 @@ test('side-by-side rehearsal uses shared live evidence and exposes only outcomes
   assert.deepEqual(plan.priorities.map(({issues,outcome})=>[issues,outcome]),[
     [['CN-1'],'HOLD'],[['CN-1','CN-2'],'HOLD'],[['CN-2'],'EMAIL_FALLBACK_READY']
   ]);
+  assert.deepEqual(plan.coverage,{HOLD:2,COPY_ONLY:0,EMAIL_FALLBACK_READY:1});
+  assert.deepEqual(plan.priorities[2].retainedIssueKeys,['CN-1']);
   assert.doesNotMatch(JSON.stringify(plan),/Reporting update|Download CSV|CSV export is available/);
   assert.equal((await runRovo({...input,slipIssueKey:'CN-2'},{accountId:'reviewer'})).status,'HOLD');
   assert.equal((await runRovo(input,{accountId:'outsider'})).status,'HOLD');
