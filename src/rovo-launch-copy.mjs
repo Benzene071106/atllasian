@@ -1,11 +1,13 @@
 import { readCompleteSendCopy } from './send-copy-batch.mjs';
 import { validSlipIssueKey } from './release-slip-rehearsal.mjs';
+import { contingencyPlan } from './rovo-contingency-plan.mjs';
 
 export function createLaunchCopyAction(services) {
   return async (payload, context) => {
     const workspaceId = payload?.workspaceId;
     const claimId = payload?.claimId;
     const slipIssueKey = payload?.slipIssueKey;
+    const comparisonMode = payload?.comparisonMode;
     const accountId = context?.principal?.accountId ?? context?.accountId;
     if (typeof accountId !== 'string' || !accountId) {
       return { status: 'HOLD', reason: 'Rovo did not provide a signed-in user.' };
@@ -19,6 +21,9 @@ export function createLaunchCopyAction(services) {
     if (slipIssueKey !== undefined && (!claimId || !validSlipIssueKey(slipIssueKey))) {
       return { status: 'HOLD', reason: 'A rehearsal requires the exact primary claim ID and one Jira issue key.' };
     }
+    if (comparisonMode !== undefined && (comparisonMode !== 'all' || !claimId || slipIssueKey !== undefined)) {
+      return {status:'HOLD',reason:'A contingency review needs the exact primary claim ID and comparisonMode all.'};
+    }
 
     try {
       const { workspaces, claims } = services({ accountId });
@@ -26,6 +31,9 @@ export function createLaunchCopyAction(services) {
       const activePage = payload.context?.confluence?.contentId;
       if (activePage != null && activePage !== pageId) {
         return { status: 'HOLD', reason: 'Open the Confluence page linked to this workspace.' };
+      }
+      if (comparisonMode === 'all') {
+        return contingencyPlan(await claims.launchCopy({workspaceId,pageId,claimId,rehearseAll:true}));
       }
       if (slipIssueKey !== undefined) {
         const { rehearsal, checkedAt, releaseId } = await claims.launchCopy({ workspaceId, pageId, claimId, slipIssueKey });

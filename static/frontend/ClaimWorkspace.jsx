@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {invoke} from '@forge/bridge';
 import ClaimRovoCheck from './ClaimRovoCheck.jsx';
+import ShareClaimLink from './ShareClaimLink.jsx';
 import { FallbackEmailSummary, FallbackEmailInput, validFallbackEmail } from './inbox/FallbackEmail.jsx';
 const api=async(name,payload={})=>{const r=await invoke(name,payload);if(!r?.ok)throw Error(r?.error||'Request failed');return r.data};
 const reqs=(ids,status,release)=>[...new Set(ids.split(',').map(s=>s.trim()).filter(Boolean))].flatMap(id=>[{id:id+'-status',issueId:id,field:'status',expected:status.trim()},{id:id+'-release',issueId:id,field:'fixVersion',expected:release}]);
@@ -15,12 +16,22 @@ function readPageId(value,siteUrl){
   }catch{return '';}
   return '';
 }
-export default function ClaimWorkspace({evidence,siteUrl}){
+export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
   const [session,setSession]=useState(null),[w,setW]=useState(null),[workspaceId,setWorkspaceId]=useState('');
   const [name,setName]=useState(''),[pageId,setPageId]=useState(''),[release,setRelease]=useState(''),[reviewer,setReviewer]=useState('');
   const [ids,setIds]=useState([]),[cards,setCards]=useState([]),[cursor,setCursor]=useState(null),[claimId,setClaimId]=useState(''),[claim,setClaim]=useState(null);
   const [wording,setWording]=useState(''),[issues,setIssues]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
   useEffect(()=>{api('session').then(setSession).catch(()=>setError('Unable to load authenticated session.'));},[]);
+  useEffect(()=>{
+    if (!initialClaim) return;
+    run(async()=>{
+      const {workspaceId,claimId}=initialClaim;
+      const data=await api('getWorkspace',{workspaceId});
+      const selected=await api('getClaim',{workspaceId,claimId});
+      setW(data);setWorkspaceId(data.id);setClaimId(claimId);setClaim(selected);
+      setIds([claimId]);setCards([selected]);
+    });
+  },[initialClaim]);
   function clearDraft(){setWording('');setIssues('');setStatus('');}
   function clearProtected(){setClaim(null);setCards([]);setIds([]);setCursor(null);}
   async function run(fn){if(busy)return;setBusy(true);setError('');setMessage('');try{await fn()}catch(e){
@@ -62,12 +73,12 @@ export default function ClaimWorkspace({evidence,siteUrl}){
   function action(action,extra={}){run(async()=>{const r=await api('claimCommand',{workspaceId:w.id,claimId:claim.id,expectedVersion:claim.version,action,...extra});setClaim(null);setMessage('Saved: '+r.approvalState+' / '+r.verificationState);try{await loadClaim(r.id)}catch(e){clearProtected();setError('Saved, but current evidence cannot be displayed: '+e.message)};});}
   const isAuthor=claim&&claim.authorId===session?.accountId;
   const isReviewer=claim&&w?.reviewerIds.includes(session?.accountId)&&!isAuthor;
-  return <section className="card workspace">
+  return <section className="card workspace" aria-busy={busy}>
     <span className="eyebrow">PERSISTENT CLAIMS</span><h2>Launch workspace</h2>
     <p>Associate claims with a Confluence page and a Jira release. Only explicitly authorized members can open the workspace.</p>
     <div className="small">Signed in account: {session?.accountId||'Loading…'}</div>
-    <form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>
-    {!w&&<form onSubmit={createWorkspace}>
+    {!initialClaim&&<form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>}
+    {!initialClaim&&!w&&<form onSubmit={createWorkspace}>
       <h3>Create workspace</h3>
       <label htmlFor="w-name">Launch name</label><input id="w-name" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
       <label htmlFor="w-page">Confluence page ID or URL</label><input id="w-page" value={pageId} onChange={e=>setPageId(e.target.value)} required placeholder="Published page URL or numeric ID"/>
@@ -92,7 +103,7 @@ export default function ClaimWorkspace({evidence,siteUrl}){
       <h3>Saved claims</h3>{ids.length===0&&<p>No claims returned. Newly saved claims may need a moment to appear in the list.</p>}
       <div className="claim-list">{ids.map(id=>{const c=cards.find(x=>x.id===id);return <button className="claim-tile" key={id} type="button" disabled={busy} onClick={()=>run(()=>loadClaim(id))}><span className="tile-title">{c?.wording||'Claim details unavailable'}</span><span className="tile-meta"><span className={'pill '+(c?.approvalState==='APPROVED'?'pass':c?.approvalState==='NEEDS_REVIEW'?'fail':'neutral')}>{c?.approvalState?.replaceAll('_',' ')||'UNKNOWN'}</span><span>{c?.verificationState||'Evidence unavailable'}</span></span></button>})}</div>
       {cursor&&<button disabled={busy} onClick={()=>run(()=>list(w.id,cursor))}>More claims</button>}
-      <form onSubmit={e=>{e.preventDefault();run(()=>loadClaim(claimId.trim()))}}><label htmlFor="claim-id">Open claim by ID</label><div className="fields"><input id="claim-id" value={claimId} onChange={e=>setClaimId(e.target.value)} required/><button disabled={busy}>Open claim</button></div></form>
+      {!initialClaim&&<form onSubmit={e=>{e.preventDefault();run(()=>loadClaim(claimId.trim()))}}><label htmlFor="claim-id">Open claim by ID</label><div className="fields"><input id="claim-id" value={claimId} onChange={e=>setClaimId(e.target.value)} required/><button disabled={busy}>Open claim</button></div></form>}
       {claim?.unavailable&&<article className="notice bad"><h3>Evidence unavailable</h3><p>Previous claim wording and evidence are hidden because access is unavailable.</p>{claim.recoveryAllowed&&<Revision key={claim.id+':'+claim.version} claim={{...claim,wording:'',requirements:[]}} release={w.targetReleaseId} busy={busy} onSave={extra=>action('REVISE',extra)}/>}</article>}
       {claim&&!claim.unavailable&&<article className="notice"><h3>{claim.wording}</h3><div className="tile-meta"><span className={'pill '+(claim.approvalState==='APPROVED'?'pass':claim.approvalState==='NEEDS_REVIEW'?'fail':'neutral')}>{claim.approvalState.replaceAll('_',' ')}</span><span className={'pill '+(claim.verificationState==='PASS'?'pass':claim.verificationState==='FAIL'?'fail':'neutral')}>Evidence {claim.verificationState}</span></div><p className="small">Revision {claim.revisionNumber} · stored state {claim.storedApprovalState}</p>
         {claim.verification?.results.map(r=><div key={r.requirementId} className="evidence-row"><strong>{r.issueId}</strong> {r.requirementId.endsWith('-status')?'Status':'Release'}: expected {r.expected}; current {Array.isArray(r.actual)?r.actual.join(', '):String(r.actual??'Unavailable')} — {r.state}</div>)}
@@ -113,6 +124,7 @@ export default function ClaimWorkspace({evidence,siteUrl}){
         {claim.previousApproval?.unavailable&&<p className="small">The previous approved revision is unavailable with your current Jira access.</p>}
         {claim.previousApproval&&!claim.previousApproval.unavailable&&<RevisionComparison before={claim.previousApproval} after={claim} afterLabel={`Revision ${claim.revisionNumber}`}/>}
         {isAuthor&&claim.storedApprovalState!=='ARCHIVED'&&<Revision key={claim.id+':'+claim.version} claim={claim} release={w.targetReleaseId} busy={busy} onSave={extra=>action('REVISE',extra)}/>}
+        <ShareClaimLink key={claim.id} workspaceId={w.id} claimId={claim.id}/>
         <details><summary>Approval history</summary><ol className="timeline">{claim.audit?.map(a=><li key={a.version}><strong>{a.action.replaceAll('_',' ')}</strong><span>{a.before&&a.after?a.before+' → '+a.after:'Created'} · {a.actorId===null?'Automatic monitor':a.actorId===session?.accountId?'You':'Authorized member'}</span><time dateTime={a.at}>{new Date(a.at).toLocaleString()}</time></li>)}</ol></details>
       </article>}
     </>}

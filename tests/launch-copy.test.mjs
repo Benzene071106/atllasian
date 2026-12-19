@@ -163,6 +163,18 @@ test('side-by-side rehearsal uses shared live evidence and exposes only outcomes
     [['CN-1','CN-2'],'HOLD']
   ]);
   assert.deepEqual(f.reads.sort(),['1','2']);
+  const runRovo=createLaunchCopyAction(({accountId})=>({
+    workspaces:{get:async()=>workspace},claims:f.service(accountId)
+  }));
+  const input={workspaceId:'w',claimId:'1',comparisonMode:'all'};
+  const plan=await runRovo(input,{accountId:'reviewer'});
+  assert.equal(plan.status,'CONTINGENCY_REHEARSAL');
+  assert.deepEqual(plan.priorities.map(({issues,outcome})=>[issues,outcome]),[
+    [['CN-1'],'HOLD'],[['CN-1','CN-2'],'HOLD'],[['CN-2'],'EMAIL_FALLBACK_READY']
+  ]);
+  assert.doesNotMatch(JSON.stringify(plan),/Reporting update|Download CSV|CSV export is available/);
+  assert.equal((await runRovo({...input,slipIssueKey:'CN-2'},{accountId:'reviewer'})).status,'HOLD');
+  assert.equal((await runRovo(input,{accountId:'outsider'})).status,'HOLD');
   assert.deepEqual(f.claims,before);
   assert.doesNotMatch(JSON.stringify(comparison),/Reporting update|Download CSV|CSV export is available/);
   f.denied.add('2');

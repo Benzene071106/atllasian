@@ -6,6 +6,7 @@ import ClaimWorkspace from './ClaimWorkspace.jsx';
 import CloudValidation from './CloudValidation.jsx';
 import LaunchCopy from './LaunchCopy.jsx';
 import { HeldClaimReview } from './HeldClaimReview.jsx';
+import { parseClaimReviewPath } from './claim-review-link.mjs';
 
 function App({siteUrl}) {
   const [reference,setReference] = useState('');
@@ -45,6 +46,14 @@ const root=createRoot(document.getElementById('root'));
 view.getContext().then(async context=>{
   if (context.moduleKey === 'launch-proof-home' && view.createHistory) {
     const history = await view.createHistory().catch(() => null);
+    const pathname = history?.location.pathname;
+    if (pathname?.startsWith('/claim/')) {
+      const initialClaim = parseClaimReviewPath(pathname);
+      root.render(<main><h1>Launch Proof claim review</h1>{initialClaim
+        ? <ClaimWorkspace initialClaim={initialClaim} siteUrl={context.siteUrl}/>
+        : <p role="status">This reviewer link is incomplete.</p>}</main>);
+      return;
+    }
     if (history?.location.pathname.startsWith('/review/')) {
       root.render(<HeldClaimReview pathname={history.location.pathname} siteUrl={context.siteUrl}/>);
       return;
