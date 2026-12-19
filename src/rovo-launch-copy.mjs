@@ -4,33 +4,51 @@ import { contingencyPlan } from './rovo-contingency-plan.mjs';
 
 export function createLaunchCopyAction(services) {
   return async (payload, context) => {
-    const workspaceId = payload?.workspaceId;
-    const claimId = payload?.claimId;
+    let workspaceId = payload?.workspaceId;
+    let claimId = payload?.claimId;
     const slipIssueKey = payload?.slipIssueKey;
     const comparisonMode = payload?.comparisonMode;
     const accountId = context?.principal?.accountId ?? context?.accountId;
     if (typeof accountId !== 'string' || !accountId) {
       return { status: 'HOLD', reason: 'Rovo did not provide a signed-in user.' };
     }
-    if (typeof workspaceId !== 'string' || !/^[\w-]{1,100}$/.test(workspaceId)) {
+    if (workspaceId !== undefined && (typeof workspaceId !== 'string' || !/^[\w-]{1,100}$/.test(workspaceId))) {
       return { status: 'HOLD', reason: 'Use the exact Launch Proof workspace ID.' };
     }
     if (claimId !== undefined && (typeof claimId !== 'string' || !/^[\w-]{1,100}$/.test(claimId))) {
       return { status: 'HOLD', reason: 'Use the exact Launch Proof claim ID.' };
     }
-    if (slipIssueKey !== undefined && (!claimId || !validSlipIssueKey(slipIssueKey))) {
+    if (slipIssueKey !== undefined && !validSlipIssueKey(slipIssueKey)) {
       return { status: 'HOLD', reason: 'A rehearsal requires the exact primary claim ID and one Jira issue key.' };
     }
-    if (comparisonMode !== undefined && (comparisonMode !== 'all' || !claimId || slipIssueKey !== undefined)) {
+    if (comparisonMode !== undefined && (comparisonMode !== 'all' || slipIssueKey !== undefined)) {
       return {status:'HOLD',reason:'A contingency review needs the exact primary claim ID and comparisonMode all.'};
     }
 
     try {
-      const { workspaces, claims } = services({ accountId });
-      const { pageId } = await workspaces.get(workspaceId);
+      const { workspaces, claims, primaryClaimId } = services({ accountId });
       const activePage = payload.context?.confluence?.contentId;
+      if (workspaceId === undefined) {
+        // Only workspaces this account can already open; never a guess across accounts.
+        const mine = workspaces.mine ? await workspaces.mine(activePage != null ? { pageId: String(activePage) } : {}) : [];
+        if (mine.length !== 1) {
+          return { status: 'HOLD', reason: mine.length
+            ? 'More than one Launch Proof workspace matches. Ask which workspace ID to use.'
+            : 'Use the exact Launch Proof workspace ID.' };
+        }
+        workspaceId = mine[0].id;
+      }
+      const { pageId } = await workspaces.get(workspaceId);
       if (activePage != null && activePage !== pageId) {
         return { status: 'HOLD', reason: 'Open the Confluence page linked to this workspace.' };
+      }
+      if (claimId === undefined && (slipIssueKey !== undefined || comparisonMode !== undefined)) {
+        claimId = primaryClaimId ? await primaryClaimId(workspaceId) : undefined;
+        if (!claimId) {
+          return { status: 'HOLD', reason: slipIssueKey !== undefined
+            ? 'A rehearsal requires the exact primary claim ID and one Jira issue key.'
+            : 'A contingency review needs the exact primary claim ID and comparisonMode all.' };
+        }
       }
       if (comparisonMode === 'all') {
         return contingencyPlan(await claims.launchCopy({workspaceId,pageId,claimId,rehearseAll:true}));

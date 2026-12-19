@@ -6,6 +6,8 @@ const check=(ok,msg)=>{if(!ok)throw new Error(msg)};
 const validId=id=>typeof id==='string'&&/^[a-zA-Z0-9_-]{1,100}$/.test(id);
 function key(w,c){check(validId(w)&&validId(c),'Invalid record ID');return 'claim:'+w+':'+c;}
 function workspaceKey(id){check(validId(id),'Invalid workspace ID');return 'workspace:'+id;}
+const RECENT_MAX=10;
+function recentKey(a){check(typeof a==='string'&&/^[A-Za-z0-9:_-]{1,128}$/.test(a),'Invalid account ID');return 'recent:'+a;}
 function encode(c){
   const payload=JSON.stringify(c);
   check(Number.isSafeInteger(c.version)&&c.version>0&&c.version<=2147483647,'Invalid claim version');
@@ -32,6 +34,18 @@ export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditio
       const k=workspaceKey(w.id);
       try{await kvs.set(k,w,{keyPolicy:'FAIL_IF_EXISTS'});return true;}
       catch(e){if(await kvs.get(k))return false;throw e;}
+    },
+    async listRecentWorkspaceIds(accountId){
+      const ids=await kvs.get(recentKey(accountId));
+      return Array.isArray(ids)?ids.filter(validId).slice(0,RECENT_MAX):[];
+    },
+    // Convenience list only. Every read still goes through the membership-checked workspace service.
+    async rememberWorkspace(accountId,id){
+      check(validId(id),'Invalid workspace ID');
+      const k=recentKey(accountId),ids=await kvs.get(k);
+      const old=Array.isArray(ids)?ids:[];
+      if(old[0]===id)return;
+      await kvs.set(k,[id,...old.filter(x=>x!==id&&validId(x))].slice(0,RECENT_MAX));
     },
     async getClaim(w,c){return decode(await entity().get(key(w,c)),w,c);},
     async insertClaim(c){
