@@ -97,7 +97,7 @@ resources:
   - key: main
     path: static/frontend/dist
 app:
-  id: ari:cloud:ecosystem::app/00000000-0000-0000-0000-000000000000
+  id: ari:cloud:ecosystem::app/810ccb98-876e-4551-b2cd-7e76c7135e6b
   runtime:
     name: nodejs22.x
   storage:
