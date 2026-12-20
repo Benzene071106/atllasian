@@ -16,6 +16,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: npm ci --prefix static/frontend/inbox --ignore-scripts --no-audit --no-fund
       - run: npm install --no-save --no-package-lock playwright@1.57.0
       - run: npx playwright install --with-deps chromium
       - run: node e2e/browser-check.mjs

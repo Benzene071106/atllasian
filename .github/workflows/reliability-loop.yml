@@ -27,6 +27,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: ${{ matrix.node }}
+      - run: npm ci --no-audit --no-fund
+      - run: npm ci --prefix static/frontend/inbox --ignore-scripts --no-audit --no-fund
       - run: node scripts/reliability-loop.mjs
         env:
           LP_CYCLES: ${{ github.event_name == 'schedule' && '5' || '3' }}
