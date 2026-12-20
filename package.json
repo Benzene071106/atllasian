@@ -1,7 +1,23 @@
 {
   "name": "launch-proof",
   "version": "0.3.0",
+  "description": "Forge app for Confluence, Jira and Rovo that holds launch emails when approved claims lose their Jira evidence.",
   "private": true,
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Benzene071106/atllasian.git"
+  },
+  "bugs": {
+    "url": "https://github.com/Benzene071106/atllasian/issues"
+  },
+  "keywords": [
+    "atlassian-forge",
+    "confluence",
+    "jira",
+    "rovo",
+    "codegeist"
+  ],
   "type": "module",
   "scripts": {
     "test": "node --test",
