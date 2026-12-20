@@ -76,8 +76,9 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
   const isAuthor=claim&&claim.authorId===session?.accountId;
   const isReviewer=claim&&w?.reviewerIds.includes(session?.accountId)&&!isAuthor;
   return <section className="card workspace" aria-busy={busy}>
-    <span className="eyebrow">PERSISTENT CLAIMS</span><h2>Launch workspace</h2>
+    <span className="eyebrow">TEAM SETUP · OPTIONAL FOR JUDGES</span><h2>Launch workspace</h2>
     <p>Associate claims with a Confluence page and a Jira release. Only explicitly authorized members can open the workspace.</p>
+    {!initialClaim&&!w&&<p className="next-step">Judging? The sample above needs no setup. Your own workspace needs a Confluence page, a Jira release and a second Atlassian account to approve.</p>}
     {!initialClaim&&!w&&mine.length>0&&<div className="my-workspaces"><h3>Your workspaces</h3><div className="claim-list">{mine.map(m=><button className="claim-tile" key={m.id} type="button" disabled={busy} onClick={()=>run(()=>openWorkspace(m.id))}><span className="tile-title">{m.name}</span><span className="small">{m.role==='reviewer'?'You review':'You author'}</span></button>)}</div></div>}
     {!initialClaim&&(!mine.length||w)&&<form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>}
     {!initialClaim&&!w&&mine.length>0&&<details><summary>Open another workspace by ID</summary><form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id-other">Workspace ID</label><div className="fields"><input id="workspace-id-other" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form></details>}
