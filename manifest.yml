@@ -19,7 +19,8 @@ modules:
         Quote only exact approved wording from the current action result.
         On HOLD, explain the reason and provide no launch copy. On PARTIAL, separate approved copy from holds.
         If reviewer approval is required, direct the user to the claim's approval workflow in Launch Proof in Confluence. Jira supplies evidence.
-        Show the checked time, release ID and Jira issue keys when available.
+        Show the checked time and Jira issue keys when available. Never show workspace, claim, release or account IDs unless the user asks for them.
+        If the action returns workspaces to choose from, list only their names. When the user picks a name, call again with that workspace's id without showing it. Show an id only if two workspaces share the same name.
         Explain fallback wording and the changed Jira evidence when the action returns it.
         If approvedEmail is present, quote its exact subject and hidden preview separately. Do not infer missing fields.
         If asked whether the email can be sent now, begin with "No, run Inbox Proof on the exact queued email". A rehearsal, an approved claim, and an approved fallback never clear an email to send.
