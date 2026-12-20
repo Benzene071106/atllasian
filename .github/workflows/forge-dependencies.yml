@@ -25,6 +25,7 @@ jobs:
         with:
           node-version: '22'
       - run: npm install --no-audit --no-fund
+      - run: npm ci --prefix static/frontend/inbox --ignore-scripts --no-audit --no-fund
       - run: npm ls --depth=0
       - run: node --check src/index.js
       - run: npm run test:forge-runtime

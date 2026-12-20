@@ -13,6 +13,8 @@ function readHtml(html) {
     if (depth > 100 || unsupported.has(node.tagName) || /\[if\s/i.test(node.data || '')) {
       throw Error('This email contains unsupported HTML. Review it manually.');
     }
+    // Comment text is never shown to recipients, but scan it so stale wording cannot hide there.
+    if (node.nodeName === '#comment') { if (node.data?.trim()) labels.push(node.data.trim()); return; }
     if (node.tagName === 'style' || node.tagName === 'head') return;
     const attrs = Object.fromEntries((node.attrs || []).map(attr => [attr.name, attr.value]));
     for (const key of ['alt', 'aria-label', 'title']) {

@@ -20,6 +20,7 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm install --no-audit --no-fund
+      - run: npm ci --prefix static/frontend/inbox --ignore-scripts --no-audit --no-fund
       - run: node scripts/dependency-compatibility.mjs
       - run: npm audit --audit-level=low
         if: always()

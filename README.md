@@ -1,21 +1,69 @@
 # Launch Proof
 
-Launch Proof helps product marketers catch stale customer promises before email handoff. It connects independently approved launch wording in Confluence to Jira release evidence. Rovo retrieves the approved wording for the selected claim, and Inbox Proof checks the uploaded email, including its subject and hidden preview.
+**Stop launch emails from promising features that slipped.**
 
-## Try it
+Launch Proof is an Atlassian Forge app for Confluence, Jira and Rovo. A product marketer writes a launch claim ("Export to CSV and PDF"), links it to the Jira issues that make it true, and a second person approves the wording. If a linked Jira issue later leaves the release, the claim is pulled back for review automatically. Before the email goes out, Inbox Proof checks the exact queued `.eml` file, including its subject line and hidden preview text, against the wording that is still approved.
 
-Open **Confluence → Apps → Launch Proof → Try the PDF slip** for a sample walkthrough. In an approved workspace, compare single and paired Jira slips, open a single-issue Rovo explanation, or copy a contingency handoff for the release team. Run Inbox Proof on the exact queued email at send time. See the [synthetic email fixtures](docs/judge-fixtures/) for examples.
+## Install
+
+**[Install Launch Proof](https://developer.atlassian.com/console/install/810ccb98-876e-4551-b2cd-7e76c7135e6b?signature=AYABeMF6bmXfrfgPwcFLMywUZHEAAAADAAdhd3Mta21zAEthcm46YXdzOmttczp1cy13ZXN0LTI6NzA5NTg3ODM1MjQzOmtleS83MDVlZDY3MC1mNTdjLTQxYjUtOWY5Yi1lM2YyZGNjMTQ2ZTcAuAECAQB4CxqLTo9l4lqXuFjNim1xJM%2Bp%2F3TVP9xHS2BrU5DRRucB9BYzIuELsWr4ExzHpJ795AAAAH4wfAYJKoZIhvcNAQcGoG8wbQIBADBoBgkqhkiG9w0BBwEwHgYJYIZIAWUDBAEuMBEEDOdIiq51OgATzugcMgIBEIA7rHrL00uwvo7%2Fe5PtK1LBWQmf%2BbuJQRUuUL6ZTO5kKJC7jOue%2BbHJRkCljOgLv079OFNauuwQ2E9fLGUAB2F3cy1rbXMAS2Fybjphd3M6a21zOmV1LXdlc3QtMTo3MDk1ODc4MzUyNDM6a2V5LzQ2MzBjZTZiLTAwYzMtNGRlMi04NzdiLTYyN2UyMDYwZTVjYwC4AQICAHi9bVMAkme4qVQX1fQHo6ePw3H40A7cGfz7yrmSfBWMXgGFg6PdomkZW%2FKAA9MqLNUaAAAAfjB8BgkqhkiG9w0BBwagbzBtAgEAMGgGCSqGSIb3DQEHATAeBglghkgBZQMEAS4wEQQMDQaP5AfkXmpylmfnAgEQgDtEWzvqdAaoV1AP695%2F%2Flf3O%2FyhzWOQ9C3AjvJNmEphel7a7Weop%2Byk%2FLxTlsAZ0tYQ%2BcRjTcaAm116DgAHYXdzLWttcwBLYXJuOmF3czprbXM6dXMtZWFzdC0xOjcwOTU4NzgzNTI0MzprZXkvNmMxMjBiYTAtNGNkNS00OTg1LWI4MmUtNDBhMDQ5NTJjYzU3ALgBAgIAeDYASx0XCjkny4iLV6vz%2BKtEGSGT6kdt0QRpkn6D%2FlVEAZvPsMzdmzZBzfxef6rKYOsAAAB%2BMHwGCSqGSIb3DQEHBqBvMG0CAQAwaAYJKoZIhvcNAQcBMB4GCWCGSAFlAwQBLjARBAxvi5JeVjUa8XAt9J4CARCAOxdhN%2BdOzZVqNP2vkEkIuBOW9j39XgAmW4jK848WD6L8cIXLg2vFEdvZ4d%2FXH%2Bz0cWnfIcaitp1OmuhWAgAAAAAMAAAQAAAAAAAAAAAAAAAAALRi1Yy7tpW79osFUESJ%2Fub%2F%2F%2F%2FAAAAAQAAAAAAAAAAAAAAAQAAADIGqsLDlS1CYOnAVhx6%2FnLCRs88LwmAeuMIRDcVe3IwgACZMwGEXEAu0MFiX9d4isTOq6334pZGgyWHU7K34jSVnIA%3D&product=confluence&product=jira)** on an Atlassian Cloud site you administer. Confluence is required. Connect Jira on the same site for live evidence. Rovo must be enabled to use the agent.
+
+Permissions requested: read Jira issues (`read:jira-work`), read Confluence pages (`read:page:confluence`) and app storage (`storage:app`). The app never writes to Jira or Confluence and never sends email.
+
+## Why it is different
+
+- **Approved wording, not generated wording.** Rovo only quotes text a second person approved. It never writes new launch copy.
+- **Contingency plans before the slip.** Rehearse "what if this Jira issue misses the release?" for one issue or every pair of issues, and see which approved fallback still holds. Jira is not changed.
+- **Checks the real outgoing email.** Inbox Proof reads the `.eml` file itself. A body can be corrected while the subject or preview still promises the slipped feature, and Inbox Proof catches that.
+- **Fails closed.** Missing or unreadable evidence holds the claim. Approvals are never restored automatically.
+
+## Try it in 5 minutes
+
+1. **Sample tour, no setup.** In Confluence open **Apps → Launch Proof → Try the PDF slip**. It uses built-in sample data. Jira is not read or changed.
+2. **Rovo agent.** Open Rovo, choose **Launch Proof Release Check** and pick the starter *"What can marketing still send if PDF slips?"*. On an approved claim, use **Ask Rovo for a contingency plan**. Expected: a CSV slip holds, both slipping holds, and a PDF-only slip leaves the approved CSV fallback. Rovo always says to run Inbox Proof before sending.
+3. **Inbox Proof.** On a linked Confluence page choose **••• → Launch Send Check**, then check the sample emails in [`docs/judge-fixtures`](docs/judge-fixtures/): `Paraphrase.eml` is held and `Approved.eml` clears.
+
+A fresh account outside any Launch Proof workspace sees "Workspace not accessible" on real claims. That is the membership check working. The sample tour is open to everyone.
+
+## How it works
+
+```
+Confluence page ──► Launch Proof workspace ──► claims (wording + linked Jira issues)
+                                                   │
+Jira issue change ──► event trigger ──► re-verify ─┤──► NEEDS_REVIEW if evidence breaks
+5-minute schedule ──► reconciliation ──────────────┘
+Rovo agent ──► check-launch-copy action ──► approved wording / HOLD / fallback
+Inbox Proof (browser) ──► parse .eml ──► compare subject, preview, bodies to approved text
+```
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for modules, storage and security boundaries.
 
 ## Development
 
-Use Node.js 22 and run:
+Requires Node.js 22.
 
 ```sh
 npm ci
 npm ci --prefix static/frontend/inbox --ignore-scripts
-npm test
-npm run test:forge-runtime
-npm run build
+npm test                    # unit, adversarial and stress tests (node:test)
+npm run test:forge-runtime  # loads the real backend with the Forge SDKs, ESM and webpack
+npm run build               # writes the Custom UI bundle to static/frontend/dist
+forge lint                  # requires the Forge CLI and forge login
 ```
 
-The build writes the Forge frontend to `static/frontend/dist`. The checked-in manifest has a placeholder app ID. Use the approved registered app ID when preparing a deployment.
+Testing details and the browser and reliability checks are in [docs/TESTING.md](docs/TESTING.md).
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `manifest.yml` | Forge modules, Rovo agent and action, triggers, storage and scopes |
+| `src/` | Backend: resolver, Rovo action, verification engine, monitor, storage |
+| `static/frontend/` | Custom UI (React). `inbox/` holds Inbox Proof and the sample tour |
+| `scripts/` | Build, runtime smoke test, offline demo builders, reliability loop |
+| `tests/`, `e2e/` | Node tests and Playwright browser checks |
+| `docs/` | Architecture, testing, privacy and sample emails |
+
+## Privacy and license
+
+Data stays in Forge-hosted storage for the installation. See [docs/PRIVACY.md](docs/PRIVACY.md) and [SECURITY.md](SECURITY.md). Released under the [MIT License](LICENSE).

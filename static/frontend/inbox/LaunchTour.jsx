@@ -74,6 +74,15 @@ function Example({ close }) {
         <option value="normal">PDF delayed</option><option value="3">Both exports delayed</option><option value="4">PDF evidence unavailable</option>
       </select></label>
     </div>
+    <div className="lp-columns" aria-label="What Rovo returns for this sample">
+      <article><b className="lp-tag">Rovo contingency plan · Sample</b>
+        <ul><li><span>SAMPLE-1 slips</span><b>Hold</b></li><li><span>SAMPLE-1 and SAMPLE-2 slip</span><b>Hold</b></li>
+          <li><span>SAMPLE-2 slips</span><b>Approved CSV fallback · evidence SAMPLE-1</b></li></ul>
+      </article>
+      <article><b className="lp-tag">"Can I send the email now?"</b>
+        <p>No. Run Inbox Proof on the exact queued email. A rehearsal, an approved claim and an approved fallback never clear an email to send.</p>
+        <p>A different reviewer approves the claim and the fallback. A person sends.</p>
+      </article></div>
     <small>Simulated Jira evidence. No customer data is read or changed. The check advises the sender and never sends email.</small>
   </section>;
 }

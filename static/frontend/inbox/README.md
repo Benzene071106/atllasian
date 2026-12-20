@@ -19,21 +19,15 @@ node --test
 
 The rehearsal uses sample claims and real MIME files generated locally. It has no live Jira connection.
 
-## Prepare a Forge candidate
+## Production build
 
-This action uses its own build entry so that existing release packages remain intact. Supply the previous hardened Launch Send Check package and a new destination directory.
-
-```sh
-node scripts/prepare-inbox-proof.mjs ../atlasiann/launch-proof-send-hardening-candidate ../atlasiann/launch-proof-inbox-candidate-next
-```
-
-The package preserves the server code and permissions. Install the package dependencies before deployment. Run Forge lint inside that directory. Building alone leaves deployed environments unchanged.
+`npm run build` uses `scripts/inbox-build.mjs` to load `InboxAction.jsx` as the Launch Send Check entry, so the Forge bundle includes Inbox Proof. Building does not change any deployed environment.
 
 ## Live staging test
 
 Use a disposable Jira issue for PDF and a separate CSV issue. Start with both in the target release, a reviewer-approved primary claim and its approved CSV fallback. Record the initial issue state for cleanup.
 
-1. Open **Launch Send Check** on the linked Confluence page. Enter the staging workspace ID, record the full original body and keep that window open. Put the approved claim on a line of its own.
+1. Open **Launch Send Check** on the linked Confluence page. Pick the staging workspace, record the full original body and keep that window open. Put the approved claim on a line of its own.
 2. Choose **Test email (.eml)**. Check the original test email. Move only the PDF issue out of the release. Check the same file again. Expect **Hold** with the changed issue key and approved fallback.
 3. Try a test email with both bodies corrected and a stale PDF preview. Expect only the preview to be flagged. Correct the preview and recheck. Expect the file to clear. Recheck the pasted-text path too.
 4. Restore the original issue state even if any step fails. Check the claim state and follow the normal review process if reapproval is required.

@@ -44,6 +44,7 @@ try{
  await page.getByLabel('Jira issue IDs (comma separated, up to five)').fill('66400,66401');
  await page.getByRole('button',{name:'Save claim'}).click();
  await page.getByRole('heading',{name:'CSV and PDF exports',exact:true}).waitFor();
+ await page.getByText('Ask Rovo and rehearse slips',{exact:true}).click();
  const rovoCheck=page.getByRole('button',{name:'Check this claim in Rovo'});
  await page.evaluate(()=>{window.__lpTestState.rovoDisabled=true});
  await rovoCheck.click();
@@ -106,7 +107,7 @@ try{
  const reviewer=await browser.newPage({viewport:{width:1024,height:768}});
  reviewer.on('pageerror',e=>errors.push(e.message));
  await reviewer.goto(url+'/?actor=reviewer');
- await reviewer.getByText('Signed in account: reviewer').waitFor();
+ await reviewer.getByText('Signed in account: reviewer').waitFor({state:'attached'});
  await reviewer.getByLabel('Open existing workspace ID').fill('demo-workspace');
  await reviewer.getByRole('button',{name:'Open',exact:true}).click();
  await reviewer.getByRole('button',{name:/CSV & PDF/}).click();

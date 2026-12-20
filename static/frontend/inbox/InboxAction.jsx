@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
-import { invoke } from '@forge/bridge';
+import React, { useEffect, useState } from 'react';
+import { invoke, view } from '@forge/bridge';
+import { findSendWorkspaces } from './pick-workspace.mjs';
 import LaunchCopy from '../LaunchCopy.jsx';
 import { OpenHeldClaimReview } from '../HeldClaimReview.jsx';
 import { readCompleteSendCopy } from '../../../src/send-copy-batch.mjs';
@@ -109,7 +110,19 @@ function SendForm({ load, workspaceId }) {
 export default function InboxAction() {
   const [workspace, setWorkspace] = useState('');
   const [showCopy, setShowCopy] = useState(false);
+  const [found, setFound] = useState([]);
+  useEffect(() => {
+    let live = true;
+    const read = async query => { const r = await invoke('myWorkspaces', query); return r?.ok && Array.isArray(r.data) ? r.data : []; };
+    view.getContext().then(context => findSendWorkspaces(read, context?.extension?.content?.id)).then(({ list, auto }) => {
+      if (!live) return;
+      setFound(list);
+      if (auto) setWorkspace(current => current || auto);
+    }).catch(() => {});
+    return () => { live = false; };
+  }, []);
   const id = workspace.trim();
+  const picked = found.find(item => item.id === id);
   return <div className="copy-action inbox-action">
     <button className="copy-evidence-link" onClick={() => setShowCopy(!showCopy)}>
       {showCopy ? 'Back to Launch Send Check' : 'Get launch-ready copy'}
@@ -118,8 +131,14 @@ export default function InboxAction() {
     <section hidden={showCopy}>
       <h1>Launch Send Check</h1>
       <p>Record approved wording before scheduling. Check the queued text or a test email against Jira at handoff.</p>
-      <label htmlFor="send-workspace">Launch Proof workspace ID</label>
-      <input id="send-workspace" value={workspace} maxLength={100} onChange={event => setWorkspace(event.target.value)}/>
+      {picked ? <p className="next-step">Workspace: {picked.name}</p>
+        : found.length > 0 && <div className="fields">{found.map(item =>
+          <button key={item.id} type="button" onClick={() => setWorkspace(item.id)}>{item.name}</button>)}</div>}
+      <details open={!found.length}>
+        <summary>{found.length ? 'Use another workspace ID' : 'Workspace'}</summary>
+        <label htmlFor="send-workspace">Launch Proof workspace ID</label>
+        <input id="send-workspace" value={workspace} maxLength={100} onChange={event => setWorkspace(event.target.value)}/>
+      </details>
       {id && <SendForm key={id} workspaceId={id} load={() => readLive(id)}/>}
     </section>
   </div>;

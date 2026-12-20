@@ -7,7 +7,7 @@ export default function ClaimRovoCheck({ workspaceId, claimId, siteUrl, disabled
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
-  async function open(slipIssueKey) {
+  async function open(slipIssueKey,compare = false) {
     setBusy(true);
     setMessage('');
     try {
@@ -19,7 +19,9 @@ export default function ClaimRovoCheck({ workspaceId, claimId, siteUrl, disabled
         type: 'forge',
         agentKey: 'launch-proof-release-agent',
         agentName: 'Launch Proof Release Check',
-        prompt: slipIssueKey
+        prompt: compare
+          ? `Use check-launch-copy with workspaceId ${workspaceId}, claimId ${claimId}, and comparisonMode all. List the launch email contingencies in priority order without changing Jira or providing launch copy.`
+          : slipIssueKey
           ? `Use check-launch-copy with workspaceId ${workspaceId}, claimId ${claimId}, and slipIssueKey ${slipIssueKey}. Rehearse this hypothetical release slip and report fallback readiness without changing Jira or providing copy.`
           : `Use check-launch-copy with workspaceId ${workspaceId} and claimId ${claimId}. Check this claim against live Jira evidence. Give the exact approved wording or fallback, include the approved email subject and preview if available, and explain any hold.`
       });
@@ -32,6 +34,7 @@ export default function ClaimRovoCheck({ workspaceId, claimId, siteUrl, disabled
 
   return <>
     <button type="button" onClick={() => open()} disabled={disabled || busy}>Check this claim in Rovo</button>
+    <button type="button" onClick={() => open(undefined,true)} disabled={disabled || busy}>Ask Rovo for a contingency plan</button>
     <RehearsalIssuePicker key={`${workspaceId}/${claimId}`} workspaceId={workspaceId} claimId={claimId}
       disabled={disabled || busy} onRehearse={open}/>
     <ReleaseSlipComparison key={`compare/${workspaceId}/${claimId}`} workspaceId={workspaceId}

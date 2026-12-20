@@ -30,7 +30,21 @@ function services(context){
   if(!actorId)throw Error('Authentication required');
   const workspaces=createWorkspaceService({repository,actorId,readPage});
   const claims=createClaimService({repository:{...repository,getWorkspace:id=>workspaces.get(id)},requestIssue,actorId});
-  return {actorId,workspaces,claims,extension:context.extension};
+  // The single primary claim that has a fallback, so Rovo needs no typed claim ID.
+  async function primaryClaimId(workspaceId){
+    await workspaces.get(workspaceId);
+    const primaries=new Set();let cursor;
+    for(let i=0;i<3;i++){
+      const page=await repository.listClaimIds(workspaceId,cursor);
+      for(const claimId of page.ids){
+        const c=await claims.get({workspaceId,claimId}).catch(()=>null);
+        if(c?.fallbackFor?.claimId)primaries.add(c.fallbackFor.claimId);
+      }
+      if(!(cursor=page.nextCursor))break;
+    }
+    return primaries.size===1?[...primaries][0]:undefined;
+  }
+  return {actorId,workspaces,claims,primaryClaimId,extension:context.extension};
 }
 function requirementsFor(w,requirements){
   if(!Array.isArray(requirements)||requirements.length<2||requirements.length>10)throw Error('Use one to five evidence issues');
@@ -60,6 +74,7 @@ resolver.define('readIssue',async({payload,context})=>{
 define('session',async s=>({accountId:s.actorId}));
 define('createWorkspace',(s,p)=>s.workspaces.create(p));
 define('getWorkspace',(s,p)=>s.workspaces.get(p.workspaceId));
+define('myWorkspaces',(s,p)=>s.workspaces.mine({pageId:typeof p.pageId==='string'?p.pageId:undefined}));
 define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
