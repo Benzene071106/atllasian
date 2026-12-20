@@ -29,11 +29,13 @@ export default function LaunchSendCheckAction() {
     (async () => {
       const context = await view.getContext();
       const pageId = context?.extension?.content?.id;
-      const result = await invoke('myWorkspaces', pageId != null ? { pageId: String(pageId) } : {});
-      const list = result?.ok && Array.isArray(result.data) ? result.data : [];
+      const read = async query => { const r = await invoke('myWorkspaces', query); return r?.ok && Array.isArray(r.data) ? r.data : []; };
+      const onPage = pageId != null ? await read({ pageId: String(pageId) }) : [];
+      // Auto-pick only the workspace linked to this page; otherwise offer the person's own workspaces.
+      const list = onPage.length ? onPage : await read({});
       if (!live) return;
       setFound(list);
-      if (list.length === 1) setWorkspace(current => current || list[0].id);
+      if (onPage.length === 1) setWorkspace(current => current || onPage[0].id);
     })().catch(() => {});
     return () => { live = false; };
   }, []);
@@ -49,7 +51,7 @@ export default function LaunchSendCheckAction() {
     <main className="copy-action" hidden={mode !== 'send'}>
       <h1>Launch Send Check</h1>
       <p>Record the approved email before it is queued. At handoff, paste the exact queued email to see if a Jira release change makes it necessary to hold.</p>
-      {found.length > 1 && <div className="fields">{found.map(item =>
+      {found.length > 0 && !picked && <div className="fields">{found.map(item =>
         <button key={item.id} type="button" onClick={() => setWorkspace(item.id)}>{item.name}</button>)}</div>}
       {picked && <p className="next-step">Workspace: {picked.name}</p>}
       <details open={!found.length}>

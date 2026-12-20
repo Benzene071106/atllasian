@@ -35,7 +35,13 @@ export function createWorkspaceService({repository,actorId,readPage,newId=random
     // Workspaces this account created, was added to, or opened before. Optional page filter.
     async mine({pageId}={}){
       ensure(pageId===undefined||numeric(pageId),'Invalid Confluence page ID');
-      const ids=await repository.listRecentWorkspaceIds?.(actorId)??[];
+      let ids=await repository.listRecentWorkspaceIds?.(actorId)??[];
+      if(!ids.length&&repository.scanWorkspaces){
+        // Membership is still checked below for every workspace.
+        const all=await repository.scanWorkspaces().catch(()=>[]);
+        ids=all.filter(w=>Array.isArray(w.memberIds)&&w.memberIds.includes(actorId)).map(w=>w.id).slice(0,10);
+        for(const id of [...ids].reverse())await remember(actorId,id);
+      }
       const found=[];
       for(const id of ids){
         const w=await repository.getWorkspace(id).catch(()=>null);

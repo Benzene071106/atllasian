@@ -35,6 +35,18 @@ export function createForgeRepository({kvs,Filter,FilterConditions,WhereConditio
       try{await kvs.set(k,w,{keyPolicy:'FAIL_IF_EXISTS'});return true;}
       catch(e){if(await kvs.get(k))return false;throw e;}
     },
+    // Bounded backfill for workspaces created before the remembered list existed.
+    async scanWorkspaces(max=60){
+      const found=[];let cursor;
+      while(found.length<max){
+        let q=kvs.query().where('key',WhereConditions.beginsWith('workspace:')).limit(20);
+        if(cursor)q=q.cursor(cursor);
+        const page=await q.getMany();
+        for(const r of page.results){const w=r.value;if(w&&validId(w.id)&&r.key===workspaceKey(w.id))found.push(w);}
+        if(!(cursor=page.nextCursor))break;
+      }
+      return found.slice(0,max);
+    },
     async listRecentWorkspaceIds(accountId){
       const ids=await kvs.get(recentKey(accountId));
       return Array.isArray(ids)?ids.filter(validId).slice(0,RECENT_MAX):[];

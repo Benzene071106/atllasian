@@ -73,3 +73,18 @@ test('Rovo holds instead of guessing when the workspace or claim is ambiguous', 
   assert.equal((await run({ slipIssueKey: 'KAN-2' }, ctx)).status, 'HOLD');
   assert.equal(calls.some(c => c[0] === 'copy'), false);
 });
+
+test('workspaces made before the remembered list are found for members only', async () => {
+  const f = fixture();
+  await f.service('author').create(input);
+  f.recent.clear();
+  f.db.set('w9', { ...f.db.get('w1'), id: 'w9', memberIds: ['someone'] });
+  const repoScan = [...f.db.values()];
+  const svc = a => createWorkspaceService({ repository: {
+    getWorkspace: async id => f.db.get(id), listRecentWorkspaceIds: async x => f.recent.get(x) ?? [],
+    rememberWorkspace: async (x, id) => f.recent.set(x, [id, ...(f.recent.get(x) ?? [])]), scanWorkspaces: async () => repoScan
+  }, actorId: a, readPage: async id => ({ id, status: 'current' }) });
+  assert.deepEqual((await svc('reviewer').mine()).map(w => w.id), ['w1']);
+  assert.deepEqual(f.recent.get('reviewer'), ['w1']);
+  assert.deepEqual(await svc('outsider').mine(), []);
+});
