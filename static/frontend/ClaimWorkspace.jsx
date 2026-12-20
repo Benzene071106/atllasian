@@ -21,7 +21,9 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
   const [name,setName]=useState(''),[pageId,setPageId]=useState(''),[release,setRelease]=useState(''),[reviewer,setReviewer]=useState('');
   const [ids,setIds]=useState([]),[cards,setCards]=useState([]),[cursor,setCursor]=useState(null),[claimId,setClaimId]=useState(''),[claim,setClaim]=useState(null);
   const [wording,setWording]=useState(''),[issues,setIssues]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
+  const [mine,setMine]=useState([]);
   useEffect(()=>{api('session').then(setSession).catch(()=>setError('Unable to load authenticated session.'));},[]);
+  useEffect(()=>{if(!initialClaim)api('myWorkspaces').then(list=>setMine(Array.isArray(list)?list:[])).catch(()=>setMine([]));},[initialClaim]);
   useEffect(()=>{
     if (!initialClaim) return;
     run(async()=>{
@@ -74,10 +76,12 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
   const isAuthor=claim&&claim.authorId===session?.accountId;
   const isReviewer=claim&&w?.reviewerIds.includes(session?.accountId)&&!isAuthor;
   return <section className="card workspace" aria-busy={busy}>
-    <span className="eyebrow">PERSISTENT CLAIMS</span><h2>Launch workspace</h2>
+    <span className="eyebrow">TEAM SETUP · OPTIONAL FOR JUDGES</span><h2>Launch workspace</h2>
     <p>Associate claims with a Confluence page and a Jira release. Only explicitly authorized members can open the workspace.</p>
-    <div className="small">Signed in account: {session?.accountId||'Loading…'}</div>
-    {!initialClaim&&<form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>}
+    {!initialClaim&&!w&&<p className="next-step">Judging? The sample above needs no setup. Your own workspace needs a Confluence page, a Jira release and a second Atlassian account to approve.</p>}
+    {!initialClaim&&!w&&mine.length>0&&<div className="my-workspaces"><h3>Your workspaces</h3><div className="claim-list">{mine.map(m=><button className="claim-tile" key={m.id} type="button" disabled={busy} onClick={()=>run(()=>openWorkspace(m.id))}><span className="tile-title">{m.name}</span><span className="small">{m.role==='reviewer'?'You review':'You author'}</span></button>)}</div></div>}
+    {!initialClaim&&(!mine.length||w)&&<form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>}
+    {!initialClaim&&!w&&mine.length>0&&<details><summary>Open another workspace by ID</summary><form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id-other">Workspace ID</label><div className="fields"><input id="workspace-id-other" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form></details>}
     {!initialClaim&&!w&&<form onSubmit={createWorkspace}>
       <h3>Create workspace</h3>
       <label htmlFor="w-name">Launch name</label><input id="w-name" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
@@ -89,7 +93,7 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
     </form>}
     {w&&<>
       <div className="workspace-head"><span className="eyebrow">RELEASE WORKSPACE</span><h3>{w.name}</h3><p className="small">Page {w.pageId} · Release {w.targetReleaseId}</p></div>
-      <p className="small">Workspace ID: {w.id}</p>
+      <NextStep claim={claim} isAuthor={isAuthor} isReviewer={isReviewer}/>
       <div className="metrics">{[['Loaded claims',cards.length],['Verified & approved',cards.filter(c=>c.approvalState==='APPROVED'&&c.verificationState==='PASS').length],['Needs review',cards.filter(c=>c.approvalState==='NEEDS_REVIEW').length],['Unavailable',cards.filter(c=>c.unavailable).length]].map(([label,n])=><div className="metric" key={label}><span>{label}</span><strong>{n}</strong></div>)}</div>
       <p className="small">Counts cover loaded claims only. Refresh for the latest evidence; automation can update stored approvals between visits.</p>
       <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{clearDraft();setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null)}}>Close workspace</button></div>
@@ -103,7 +107,7 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
       <h3>Saved claims</h3>{ids.length===0&&<p>No claims returned. Newly saved claims may need a moment to appear in the list.</p>}
       <div className="claim-list">{ids.map(id=>{const c=cards.find(x=>x.id===id);return <button className="claim-tile" key={id} type="button" disabled={busy} onClick={()=>run(()=>loadClaim(id))}><span className="tile-title">{c?.wording||'Claim details unavailable'}</span><span className="tile-meta"><span className={'pill '+(c?.approvalState==='APPROVED'?'pass':c?.approvalState==='NEEDS_REVIEW'?'fail':'neutral')}>{c?.approvalState?.replaceAll('_',' ')||'UNKNOWN'}</span><span>{c?.verificationState||'Evidence unavailable'}</span></span></button>})}</div>
       {cursor&&<button disabled={busy} onClick={()=>run(()=>list(w.id,cursor))}>More claims</button>}
-      {!initialClaim&&<form onSubmit={e=>{e.preventDefault();run(()=>loadClaim(claimId.trim()))}}><label htmlFor="claim-id">Open claim by ID</label><div className="fields"><input id="claim-id" value={claimId} onChange={e=>setClaimId(e.target.value)} required/><button disabled={busy}>Open claim</button></div></form>}
+      {!initialClaim&&<details><summary>Open claim by ID</summary><form onSubmit={e=>{e.preventDefault();run(()=>loadClaim(claimId.trim()))}}><label htmlFor="claim-id">Open claim by ID</label><div className="fields"><input id="claim-id" value={claimId} onChange={e=>setClaimId(e.target.value)} required/><button disabled={busy}>Open claim</button></div></form></details>}
       {claim?.unavailable&&<article className="notice bad"><h3>Evidence unavailable</h3><p>Previous claim wording and evidence are hidden because access is unavailable.</p>{claim.recoveryAllowed&&<Revision key={claim.id+':'+claim.version} claim={{...claim,wording:'',requirements:[]}} release={w.targetReleaseId} busy={busy} onSave={extra=>action('REVISE',extra)}/>}</article>}
       {claim&&!claim.unavailable&&<article className="notice"><h3>{claim.wording}</h3><div className="tile-meta"><span className={'pill '+(claim.approvalState==='APPROVED'?'pass':claim.approvalState==='NEEDS_REVIEW'?'fail':'neutral')}>{claim.approvalState.replaceAll('_',' ')}</span><span className={'pill '+(claim.verificationState==='PASS'?'pass':claim.verificationState==='FAIL'?'fail':'neutral')}>Evidence {claim.verificationState}</span></div><p className="small">Revision {claim.revisionNumber} · stored state {claim.storedApprovalState}</p>
         {claim.verification?.results.map(r=><div key={r.requirementId} className="evidence-row"><strong>{claim.issueKeys?.[r.issueId] ?? 'Jira issue'}</strong> {r.requirementId.endsWith('-status')?'Status':'Release'}: expected {r.expected}; current {Array.isArray(r.actual)?r.actual.join(', '):String(r.actual??'Unavailable')} — {r.state}</div>)}
@@ -128,6 +132,7 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
         <details><summary>Approval history</summary><ol className="timeline">{claim.audit?.map(a=><li key={a.version}><strong>{a.action.replaceAll('_',' ')}</strong><span>{a.before&&a.after?a.before+' → '+a.after:'Created'} · {a.actorId===null?'Automatic monitor':a.actorId===session?.accountId?'You':'Authorized member'}</span><time dateTime={a.at}>{new Date(a.at).toLocaleString()}</time></li>)}</ol></details>
       </article>}
     </>}
+    <p className="small muted">Signed in account: {session?.accountId||'Loading…'}{w&&<> · Workspace ID: {w.id}</>}</p>
     <div role="status" aria-live="polite">{busy&&<p>Working…</p>}{message&&<p className="notice good">{message}</p>}{error&&<p className="notice bad">{error}</p>}</div>
   </section>;
 }
@@ -187,4 +192,16 @@ function RevisionComparison({before,after,beforeLabel,afterLabel}){
      <div><h5>{afterLabel}</h5><p>{after.wording||'No wording'}</p>{requirementList(after.requirements,oldRequirements,'Added')}</div>
    </div>
  </section>;
+}
+
+// One plain sentence telling this person what to do next. Display only; buttons keep their own rules.
+function NextStep({claim,isAuthor,isReviewer}){
+  if(!claim||claim.unavailable)return <p className="next-step">Next: open a saved claim below, or register a new one.</p>;
+  const st=claim.storedApprovalState??claim.approvalState,pass=claim.verificationState==='PASS';
+  const text=st==='APPROVED'&&pass?'Approved and Jira still matches. Run Launch Send Check on the exact email before it is sent.'
+    :isReviewer&&st==='PENDING_REVIEW'?(pass?'Review the wording and evidence, then approve or reject.':'Jira evidence does not match yet. Recheck before approving.')
+    :isAuthor&&['DRAFT','NEEDS_REVIEW','REJECTED'].includes(st)?(pass?'Submit for review so a different reviewer can approve it.':'Jira evidence does not match. Revise the claim or prepare fallback copy.')
+    :st==='PENDING_REVIEW'?'Waiting for the reviewer. Share the reviewer link below.'
+    :'Hold this wording. Recheck after Jira changes.';
+  return <p className={'next-step'+(st==='APPROVED'&&pass?' good':'')}>Next: {text}</p>;
 }
