@@ -3,6 +3,7 @@ import {createRoot} from 'react-dom/client';
 import {invoke, view} from '@forge/bridge';
 import './style.css';
 import ClaimWorkspace from './ClaimWorkspace.jsx';
+import Welcome from './Welcome.jsx';
 import CloudValidation from './CloudValidation.jsx';
 import LaunchCopy from './LaunchCopy.jsx';
 import { HeldClaimReview } from './HeldClaimReview.jsx';
@@ -26,7 +27,7 @@ function App({siteUrl}) {
     } finally {setBusy(false);}
   }
   return <main>
-    <header><span className="mark" aria-hidden="true">LP</span><div><h1>Launch Proof</h1><p>Verify before you promise.</p></div></header>
+    <header><span className="mark" aria-hidden="true">LP</span><div><h1>Launch Proof</h1><p>Verify before you promise.</p></div><Welcome/></header>
     <section className="card"><span className="eyebrow">TEAM SETUP · JIRA EVIDENCE</span><h2>Connect engineering evidence</h2>
       <p>Read the current status and release assignments of a Jira issue. No Jira data is changed.</p>
       <form onSubmit={check}><label htmlFor="reference">Jira issue key or ID</label><div className="fields"><input id="reference" value={reference} onChange={e=>setReference(e.target.value)} placeholder="e.g. LP-1" maxLength={80} disabled={busy} required/><button disabled={busy || !reference.trim()}>{busy?'Checking…':'Read Jira evidence'}</button></div></form>
