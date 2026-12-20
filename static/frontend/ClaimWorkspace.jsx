@@ -85,10 +85,10 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
     {!initialClaim&&!w&&<form onSubmit={createWorkspace}>
       <h3>Create workspace</h3>
       <label htmlFor="w-name">Launch name</label><input id="w-name" value={name} onChange={e=>setName(e.target.value)} required maxLength={120}/>
-      <label htmlFor="w-page">Confluence page ID or URL</label><input id="w-page" value={pageId} onChange={e=>setPageId(e.target.value)} required placeholder="Published page URL or numeric ID"/>
-      <label htmlFor="w-release">Target Jira release ID</label><input id="w-release" value={release} onChange={e=>setRelease(e.target.value)} required placeholder="Numeric version ID"/>
+      <label htmlFor="w-page">Confluence page ID or URL</label><input id="w-page" value={pageId} onChange={e=>setPageId(e.target.value)} required placeholder="Published page URL or numeric ID"/><p className="small help">Paste the page URL from your browser address bar.</p>
+      <label htmlFor="w-release">Target Jira release ID</label><input id="w-release" value={release} onChange={e=>setRelease(e.target.value)} required placeholder="Numeric version ID"/><p className="small help">Easiest: read a Jira issue above, then click Use release. Or copy the number at the end of the release page URL (…/versions/10100).</p>
       {evidence?.fixVersions.length>0&&<div className="fields">{evidence.fixVersions.map(version=><button key={version.id} type="button" disabled={busy} onClick={()=>setRelease(version.id)}>Use release {version.name}</button>)}</div>}
-      <label htmlFor="w-reviewer">Reviewer account ID (optional)</label><input id="w-reviewer" value={reviewer} onChange={e=>setReviewer(e.target.value)} placeholder="Different Atlassian account"/>
+      <label htmlFor="w-reviewer">Reviewer account ID (optional)</label><input id="w-reviewer" value={reviewer} onChange={e=>setReviewer(e.target.value)} placeholder="Different Atlassian account"/><p className="small help">The person who will approve claims. Copy the ID at the end of their Atlassian profile URL (…/people/ID). Without one, no claim can be approved.</p>
       <p className="small">Reviewer membership is fixed for this build. A separate reviewer is required for approval.</p><button disabled={busy}>Create workspace</button>
     </form>}
     {w&&<>
@@ -99,8 +99,8 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
       <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{clearDraft();setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null)}}>Close workspace</button></div>
       {w.authorIds.includes(session?.accountId)&&<form onSubmit={save}>
         <h3>Register a claim</h3><label htmlFor="wording">Exact marketing wording</label><textarea id="wording" maxLength={2000} required value={wording} onChange={e=>setWording(e.target.value)}/>
-        <label htmlFor="evidence-ids">Jira issue IDs (comma separated, up to five)</label><input id="evidence-ids" required value={issues} onChange={e=>setIssues(e.target.value)} placeholder="Use the evidence reader above"/>
-        <label htmlFor="expected-status">Required Jira status ID</label><input id="expected-status" required value={status} onChange={e=>setStatus(e.target.value)}/>
+        <label htmlFor="evidence-ids">Jira issue IDs (comma separated, up to five)</label><input id="evidence-ids" required value={issues} onChange={e=>setIssues(e.target.value)} placeholder="Use the evidence reader above"/><p className="small help">Numeric IDs, not keys like KAN-1. Read the issue above, then click Use KAN-1 as evidence to fill this.</p>
+        <label htmlFor="expected-status">Required Jira status ID</label><input id="expected-status" required value={status} onChange={e=>setStatus(e.target.value)}/><p className="small help">Filled by Use … as evidence: the Jira status the issue must stay in, such as Done.</p>
         {evidence&&<button type="button" disabled={busy} onClick={addEvidence}>Use {evidence.key} as evidence</button>}
         <p className="small">Every issue must satisfy the chosen status and the workspace release ID. This form uses one common status ID for all linked issues.</p><button disabled={busy}>Save claim</button>
       </form>}
