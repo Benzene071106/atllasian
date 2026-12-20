@@ -2,6 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {invoke} from '@forge/bridge';
 import ClaimRovoCheck from './ClaimRovoCheck.jsx';
 import ShareClaimLink from './ShareClaimLink.jsx';
+import LiveDemo from './LiveDemo.jsx';
 import { FallbackEmailSummary, FallbackEmailInput, validFallbackEmail } from './inbox/FallbackEmail.jsx';
 const api=async(name,payload={})=>{const r=await invoke(name,payload);if(!r?.ok)throw Error(r?.error||'Request failed');return r.data};
 const reqs=(ids,status,release)=>[...new Set(ids.split(',').map(s=>s.trim()).filter(Boolean))].flatMap(id=>[{id:id+'-status',issueId:id,field:'status',expected:status.trim()},{id:id+'-release',issueId:id,field:'fixVersion',expected:release}]);
@@ -21,7 +22,7 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
   const [name,setName]=useState(''),[pageId,setPageId]=useState(''),[release,setRelease]=useState(''),[reviewer,setReviewer]=useState('');
   const [ids,setIds]=useState([]),[cards,setCards]=useState([]),[cursor,setCursor]=useState(null),[claimId,setClaimId]=useState(''),[claim,setClaim]=useState(null);
   const [wording,setWording]=useState(''),[issues,setIssues]=useState(''),[status,setStatus]=useState(''),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[error,setError]=useState('');
-  const [mine,setMine]=useState([]);
+  const [mine,setMine]=useState([]),[demo,setDemo]=useState(false);
   useEffect(()=>{api('session').then(setSession).catch(()=>setError('Unable to load authenticated session.'));},[]);
   useEffect(()=>{if(!initialClaim)api('myWorkspaces').then(list=>setMine(Array.isArray(list)?list:[])).catch(()=>setMine([]));},[initialClaim]);
   useEffect(()=>{
@@ -54,8 +55,11 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
     setCards(old=>next?[...new Map([...old,...loaded].map(c=>[c.id,c])).values()]:loaded);
     setCursor(p.nextCursor);
     if(selected){const current=loaded.find(c=>c.id===selected);if(current&&!current.unavailable||current?.recoveryAllowed)setClaim(current);else if(!current){try{setClaim(await api('getClaim',{workspaceId:id,claimId:selected}))}catch{setClaim(null)}}}
+    return loaded;
   }
-  async function openWorkspace(id){clearDraft();setW(null);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);const data=await api('getWorkspace',{workspaceId:id});setW(data);setWorkspaceId(data.id);await list(data.id);}
+  async function openWorkspace(id){setDemo(false);clearDraft();setW(null);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);const data=await api('getWorkspace',{workspaceId:id});setW(data);setWorkspaceId(data.id);return list(data.id);}
+  // Open the most recent workspace at its primary claim (the one with a fallback), else the first approved one.
+  function openDemo(id){run(async()=>{const loaded=await openWorkspace(id);setDemo(true);const pick=loaded.find(c=>c.fallbackClaimId)||loaded.find(c=>c.approvalState==='APPROVED')||loaded[0];if(pick&&!pick.unavailable)await loadClaim(pick.id,id);});}
   async function loadClaim(id,wid=w.id){setClaim(null);setClaimId(id);const data=await api('getClaim',{workspaceId:wid,claimId:id});setClaim(data);setCards(old=>[...old.filter(c=>c.id!==data.id),data]);return data;}
   function createWorkspace(e){e.preventDefault();run(async()=>{const linkedPageId=readPageId(pageId,siteUrl);if(!linkedPageId)throw Error('Enter a numeric page ID or a published Confluence page URL from this site.');const data=await api('createWorkspace',{name,pageId:linkedPageId,targetReleaseId:release.trim(),reviewerId:reviewer.trim()});setW(data);setWorkspaceId(data.id);setClaim(null);setClaimId('');setIds([]);setCards([]);setCursor(null);setMessage('Workspace saved. Share its ID with your assigned reviewer.');});}
   function addEvidence(){
@@ -79,6 +83,7 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
     <span className="eyebrow">TEAM SETUP · OPTIONAL FOR JUDGES</span><h2>Launch workspace</h2>
     <p>Associate claims with a Confluence page and a Jira release. Only explicitly authorized members can open the workspace.</p>
     {!initialClaim&&!w&&<p className="next-step">Judging? The sample above needs no setup. Your own workspace needs a Confluence page, a Jira release and a second Atlassian account to approve.</p>}
+    {!initialClaim&&!w&&mine.length>0&&<div className="live-demo-entry"><div><b>Live demo</b><p className="small">Opens {mine[0].name} at its main claim, with the Rovo check and email checks in one place.</p></div><button type="button" disabled={busy} onClick={()=>openDemo(mine[0].id)}>Open live demo</button></div>}
     {!initialClaim&&!w&&mine.length>0&&<div className="my-workspaces"><h3>Your workspaces</h3><div className="claim-list">{mine.map(m=><button className="claim-tile" key={m.id} type="button" disabled={busy} onClick={()=>run(()=>openWorkspace(m.id))}><span className="tile-title">{m.name}</span><span className="small">{m.role==='reviewer'?'You review':'You author'}</span></button>)}</div></div>}
     {!initialClaim&&(!mine.length||w)&&<form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id">Open existing workspace ID</label><div className="fields"><input id="workspace-id" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form>}
     {!initialClaim&&!w&&mine.length>0&&<details><summary>Open another workspace by ID</summary><form onSubmit={e=>{e.preventDefault();run(()=>openWorkspace(workspaceId.trim()))}}><label htmlFor="workspace-id-other">Workspace ID</label><div className="fields"><input id="workspace-id-other" value={workspaceId} onChange={e=>setWorkspaceId(e.target.value)} required/><button disabled={busy}>Open</button></div></form></details>}
@@ -94,9 +99,10 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
     {w&&<>
       <div className="workspace-head"><span className="eyebrow">RELEASE WORKSPACE</span><h3>{w.name}</h3><p className="small">Page {w.pageId} · Release {w.targetReleaseId}</p></div>
       <NextStep claim={claim} isAuthor={isAuthor} isReviewer={isReviewer}/>
+      {demo&&claim&&!claim.unavailable&&<LiveDemo workspace={w} claimId={claim.fallbackFor?.claimId ?? claim.id}/>}
       <div className="metrics">{[['Loaded claims',cards.length],['Verified & approved',cards.filter(c=>c.approvalState==='APPROVED'&&c.verificationState==='PASS').length],['Needs review',cards.filter(c=>c.approvalState==='NEEDS_REVIEW').length],['Unavailable',cards.filter(c=>c.unavailable).length]].map(([label,n])=><div className="metric" key={label}><span>{label}</span><strong>{n}</strong></div>)}</div>
       <p className="small">Counts cover loaded claims only. Refresh for the latest evidence; automation can update stored approvals between visits.</p>
-      <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{clearDraft();setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null)}}>Close workspace</button></div>
+      <div className="fields"><button type="button" disabled={busy} onClick={()=>run(()=>list(w.id,undefined,claim?.id))}>Refresh claim list</button><button type="button" disabled={busy} onClick={()=>{clearDraft();setW(null);setClaim(null);setIds([]);setCards([]);setClaimId('');setCursor(null);setDemo(false)}}>Close workspace</button></div>
       {w.authorIds.includes(session?.accountId)&&<form onSubmit={save}>
         <h3>Register a claim</h3><label htmlFor="wording">Exact marketing wording</label><textarea id="wording" maxLength={2000} required value={wording} onChange={e=>setWording(e.target.value)}/>
         <label htmlFor="evidence-ids">Jira issue IDs (comma separated, up to five)</label><input id="evidence-ids" required value={issues} onChange={e=>setIssues(e.target.value)} placeholder="Use the evidence reader above"/><p className="small help">Numeric IDs, not keys like KAN-1. Read the issue above, then click Use KAN-1 as evidence to fill this.</p>
