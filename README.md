@@ -19,3 +19,11 @@ npm run build
 ```
 
 The build writes the Forge frontend to `static/frontend/dist`. The checked-in manifest has a placeholder app ID. Use the approved registered app ID when preparing a deployment.
+
+## Judge quickstart
+
+1. **No setup (about 2 minutes):** Confluence → Apps → Launch Proof → **Try the PDF slip**. Sample data only; Jira is not read or changed.
+2. **Rovo agent:** open Rovo, pick the starter "What can marketing still send if PDF slips?", or use **Ask Rovo for a contingency plan** on a claim. Expect HOLD for a CSV slip, HOLD when both slip, and an approved CSV fallback (retained evidence CN-1) when only the PDF slips. Rovo never clears an email: run Inbox Proof on the exact queued email.
+3. **Inbox Proof fixtures:** [docs/judge-fixtures](docs/judge-fixtures/): `Paraphrase.eml` holds, `Approved.eml` clears.
+
+Privacy: [docs/PRIVACY.md](docs/PRIVACY.md). License: MIT.
