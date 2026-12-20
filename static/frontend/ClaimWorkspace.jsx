@@ -116,23 +116,23 @@ export default function ClaimWorkspace({evidence,siteUrl,initialClaim}){
         {claim.fallbackContext?.unavailable&&<p className="notice bad">The primary revision is unavailable for review.</p>}
         {claim.fallbackContext&&!claim.fallbackContext.unavailable&&
           <RevisionComparison before={claim.fallbackContext} after={claim} beforeLabel="Primary" afterLabel="Fallback"/>}
-        <div className="fields">
-          <ClaimRovoCheck key={claim.id} workspaceId={w.id} claimId={claim.fallbackFor?.claimId ?? claim.id} siteUrl={siteUrl} disabled={busy}/>
-          {(isAuthor||isReviewer)&&claim.storedApprovalState!=='ARCHIVED'&&<button disabled={busy} onClick={()=>action('RECHECK')}>Recheck</button>}
+        <div className="fields actions">
+          {claim.storedApprovalState==='PENDING_REVIEW'&&<ShareClaimLink key={claim.id} workspaceId={w.id} claimId={claim.id}/>}
+          {(isAuthor||isReviewer)&&claim.storedApprovalState!=='ARCHIVED'&&<button disabled={busy} className="secondary" onClick={()=>action('RECHECK')}>Recheck</button>}
           {isAuthor&&['DRAFT','NEEDS_REVIEW','REJECTED'].includes(claim.storedApprovalState)&&<button disabled={busy||claim.verificationState!=='PASS'||claim.fallbackContext?.unavailable} onClick={()=>action('SUBMIT')}>Submit for review</button>}
           {isReviewer&&claim.storedApprovalState==='PENDING_REVIEW'&&<><button disabled={busy||claim.verificationState!=='PASS'||claim.fallbackContext?.unavailable} onClick={()=>action('APPROVE', {reviewedFallbackEmail: Boolean(claim.fallbackEmail)})}>{claim.fallbackEmail?'Approve claim and email':'Approve'}</button><button disabled={busy} onClick={()=>action('REJECT')}>Reject</button></>}
-          {claim.fallbackClaimId&&<button type="button" disabled={busy} onClick={()=>run(()=>loadClaim(claim.fallbackClaimId))}>Open fallback copy</button>}
+          {claim.fallbackClaimId&&<button type="button" className="secondary" disabled={busy} onClick={()=>run(()=>loadClaim(claim.fallbackClaimId))}>Open fallback copy</button>}
         </div>
         {isAuthor&&claim.canCreateFallback&&<FallbackDraft key={'fallback:'+claim.id+':'+claim.revisionNumber}
           claim={claim} busy={busy} onSave={saveFallback}/>}
         {claim.previousApproval?.unavailable&&<p className="small">The previous approved revision is unavailable with your current Jira access.</p>}
         {claim.previousApproval&&!claim.previousApproval.unavailable&&<RevisionComparison before={claim.previousApproval} after={claim} afterLabel={`Revision ${claim.revisionNumber}`}/>}
         {isAuthor&&claim.storedApprovalState!=='ARCHIVED'&&<Revision key={claim.id+':'+claim.version} claim={claim} release={w.targetReleaseId} busy={busy} onSave={extra=>action('REVISE',extra)}/>}
-        <ShareClaimLink key={claim.id} workspaceId={w.id} claimId={claim.id}/>
+        <div className="more-row"><details className="rovo-menu"><summary>Ask Rovo and rehearse slips</summary><div className="fields"><ClaimRovoCheck key={claim.id} workspaceId={w.id} claimId={claim.fallbackFor?.claimId ?? claim.id} siteUrl={siteUrl} disabled={busy}/></div></details>{claim.storedApprovalState!=='PENDING_REVIEW'&&<details><summary>Share with reviewer</summary><ShareClaimLink key={claim.id} workspaceId={w.id} claimId={claim.id}/></details>}</div>
         <details><summary>Approval history</summary><ol className="timeline">{claim.audit?.map(a=><li key={a.version}><strong>{a.action.replaceAll('_',' ')}</strong><span>{a.before&&a.after?a.before+' → '+a.after:'Created'} · {a.actorId===null?'Automatic monitor':a.actorId===session?.accountId?'You':'Authorized member'}</span><time dateTime={a.at}>{new Date(a.at).toLocaleString()}</time></li>)}</ol></details>
       </article>}
     </>}
-    <p className="small muted">Signed in account: {session?.accountId||'Loading…'}{w&&<> · Workspace ID: {w.id}</>}</p>
+    <details className="small muted details-line"><summary>Details</summary>Signed in account: {session?.accountId||'Loading…'}{w&&<> · Workspace ID: {w.id}</>}</details>
     <div role="status" aria-live="polite">{busy&&<p>Working…</p>}{message&&<p className="notice good">{message}</p>}{error&&<p className="notice bad">{error}</p>}</div>
   </section>;
 }
