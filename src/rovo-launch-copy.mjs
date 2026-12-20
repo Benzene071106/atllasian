@@ -32,9 +32,10 @@ export function createLaunchCopyAction(services) {
         // Only workspaces this account can already open; never a guess across accounts.
         const mine = workspaces.mine ? await workspaces.mine(activePage != null ? { pageId: String(activePage) } : {}) : [];
         if (mine.length !== 1) {
-          return { status: 'HOLD', reason: mine.length
-            ? 'More than one Launch Proof workspace matches. Ask which workspace ID to use.'
-            : 'Use the exact Launch Proof workspace ID.' };
+          return mine.length
+            ? { status: 'HOLD', reason: 'More than one Launch Proof workspace matches. Ask the user to pick one by name, then call again with its id as workspaceId.',
+                workspaces: mine.slice(0, 10).map(({ id, name }) => ({ id, name })) }
+            : { status: 'HOLD', reason: 'Use the exact Launch Proof workspace ID.' };
         }
         workspaceId = mine[0].id;
       }
