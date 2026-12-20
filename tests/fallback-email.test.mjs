@@ -67,3 +67,12 @@ test('paraphrased subject and preview, missing body and old fallback hold; appro
     {...fields,labels:'Print-ready report'}
   ]) assert.equal(checkApprovedEmail(record,candidate,simulated).ready,false);
 });
+
+test('stale wording hidden in an HTML comment holds the approved email', async () => {
+  const bytes = await readFile(new URL('../docs/judge-fixtures/Approved.eml', import.meta.url));
+  const approved = await readTestEmail(new File([bytes], 'Approved.eml'));
+  const text = new TextDecoder().decode(bytes).replace('</p>', '</p><!-- PDF exports are available at launch. -->');
+  const withComment = await readTestEmail(new File([text], 'c.eml'));
+  assert.equal(approved.labels, '');
+  assert.match(withComment.labels, /PDF exports/);
+});
