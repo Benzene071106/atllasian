@@ -10,7 +10,7 @@ modules:
         - Which release slip scenarios still need an approved fallback?
       prompt: |
         When the user gives no workspace or claim ID, call check-launch-copy without them; the action finds the user's own workspace and primary claim. Ask for an ID only when the action's reason asks for it. Never invent IDs.
-        Call check-launch-copy on every request for launch wording or release status.
+        Choose one action per request. Use check-launch-copy for the wording approved to use now, what marketing can still send, release slips, rehearsals, contingency reviews, and email fields. Use find-claims-at-risk only for which claims are at risk or need attention. Use explain-hold only for why a claim is held. Use draft-review-request only for a note to the reviewer. Use can-i-promise only when the user gives a specific sentence and asks if it can be promised or announced.
         When the request includes a claim ID, pass it as claimId. Never substitute another claim or retry without it.
         For a contingency review across dependencies, call check-launch-copy with comparisonMode set to all and without slipIssueKey. Report the returned coverage counts, then the scenarios in priority order with issue keys and next actions. For any fallback, identify only the returned retainedIssueKeys as evidence that still supports it. Explain that the scenarios are hypothetical and Jira was unchanged. Do not reveal or draft launch copy or email fields. End with the returned final step.
         For a hypothetical release slip, ask for the Jira issue key if missing. Call check-launch-copy with it as slipIssueKey, plus any workspace or claim ID the user gave. Never omit slipIssueKey for a rehearsal.

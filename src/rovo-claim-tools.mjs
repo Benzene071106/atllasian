@@ -8,7 +8,7 @@ const safeId = v => typeof v === 'string' && /^[\w-]{1,100}$/.test(v);
 const RISKS = ['HELD', 'UNVERIFIED', 'AT_RISK', 'NEEDS_APPROVAL', 'COVERED'];
 const NEXT = {
   HELD: 'Ask the reviewer to re-approve, revise, or use an approved fallback.',
-  UNVERIFIED: 'Check that the Jira issues still exist and you can open them.',
+  UNVERIFIED: 'Jira evidence could not be read. Check that the issues exist and you can open them, then check again. No re-approval is needed if Jira still matches.',
   AT_RISK: 'Add a fallback claim with fewer Jira issues and get it approved.',
   NEEDS_APPROVAL: 'Submit the claim and get independent reviewer approval.',
   COVERED: 'No action. An approved fallback covers a release slip.'
@@ -21,11 +21,13 @@ export function storageToText(html) {
     .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
     .replace(/&#(\d{1,6});/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
 }
+// Jira names are user-controlled text. Keep one short line so they cannot pose as instructions.
+export const jiraName = v => (v == null ? null : String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60));
 const label = text => (text.length > 120 ? text.slice(0, 117) + '…' : text);
 
 function describe(failure, issue) {
-  if (failure.field === 'status') return `status is now "${issue?.statusName ?? 'unknown'}", not the approved status`;
-  const names = issue?.fixVersions?.map(v => v.name) ?? [];
+  if (failure.field === 'status') return `status is now "${jiraName(issue?.statusName) ?? 'unknown'}", not the approved status`;
+  const names = issue?.fixVersions?.slice(0, 5).map(v => jiraName(v.name)) ?? [];
   return `removed from the target release (now ${names.length ? names.join(', ') : 'no release'})`;
 }
 
@@ -37,7 +39,7 @@ export function lastFieldChange(histories, field) {
     for (const item of Array.isArray(h?.items) ? h.items : []) {
       if (!ids.includes(item?.fieldId) && !ids.includes(item?.field)) continue;
       if (typeof h.created === 'string' && (!found || h.created >= found.changedAt)) {
-        found = { changedAt: h.created, from: item.fromString ?? null, to: item.toString ?? null };
+        found = { changedAt: h.created.slice(0, 40), from: jiraName(item.fromString), to: jiraName(item.toString) };
       }
     }
   }
@@ -78,7 +80,9 @@ export function createClaimTools(services) {
       }));
       return requests.get(id);
     };
-    return { s, w, readEvidence, deadline: Date.now() + 12000 };
+    const start = Date.now();
+    // Forge stops an invocation at 25 s. Evidence reads stop at 12 s; everything stops by 20 s.
+    return { s, w, readEvidence, deadline: start + 12000, hardStop: start + 20000, complete: true };
   }
 
   async function assess({ s, w, readEvidence, deadline }, c) {
@@ -99,7 +103,7 @@ export function createClaimTools(services) {
       : c.approvalState !== 'APPROVED' ? 'NEEDS_APPROVAL'
       : hasApprovedFallback ? 'COVERED' : 'AT_RISK';
     return {
-      claimRef: c.id, risk, claimLabel: label(c.wording), wording: c.wording,
+      claimRef: c.id, risk, claimLabel: label(c.wording), wording: c.wording, revision: c.revisionNumber,
       issueKeys: [...new Set([...evidence.values()].map(i => i.key))].sort(),
       dependencies: new Set(c.requirements.map(r => r.issueId)).size,
       hasApprovedFallback, failures, nextAction: NEXT[risk],
@@ -110,16 +114,21 @@ export function createClaimTools(services) {
 
   async function rank(ctx) {
     const out = [];
-    let cursor;
+    ctx.fallbacks = [];
+    let cursor, done = false;
     for (let page = 0; page < 3 && Date.now() < ctx.deadline; page++) {
       const { ids, nextCursor } = await ctx.s.repository.listClaimIds(ctx.w.id, cursor);
       for (const id of ids) {
+        if (Date.now() >= ctx.deadline) break;
         const c = await ctx.s.repository.getClaim(ctx.w.id, id).catch(() => null);
-        if (!c || c.fallbackFor || c.approvalState === 'ARCHIVED') continue;
-        out.push(await assess(ctx, c));
+        if (!c || c.approvalState === 'ARCHIVED') continue;
+        if (c.fallbackFor) ctx.fallbacks.push(c);
+        else out.push(await assess(ctx, c));
       }
-      if (!(cursor = nextCursor)) break;
+      if (!(cursor = nextCursor)) { done = Date.now() < ctx.deadline; break; }
     }
+    // Only the first 30 claims are read, within the time budget. Say so instead of implying full coverage.
+    ctx.complete = done;
     return out.sort((a, b) => RISKS.indexOf(a.risk) - RISKS.indexOf(b.risk) || b.dependencies - a.dependencies);
   }
 
@@ -139,6 +148,8 @@ export function createClaimTools(services) {
     const changes = [];
     for (const f of claim.failures) {
       let jiraChange = null;
+      const remaining = ctx.hardStop - Date.now();
+      if (remaining < 500) { changes.push({ issueKey: f.issueKey, field: f.field === 'status' ? 'Status' : 'Fix version', change: f.change, changedAt: null, from: null, to: null }); continue; }
       try {
         jiraChange = await withDeadline(async () => {
           const first = await ctx.s.requestChangelog(f.issueId, 0, 1);
@@ -147,7 +158,7 @@ export function createClaimTools(services) {
           const startAt = Number.isSafeInteger(total) ? Math.max(0, total - 50) : 0;
           const page = await ctx.s.requestChangelog(f.issueId, startAt, 50);
           return page.ok ? lastFieldChange((await page.json())?.values, f.field) : null;
-        });
+        }, Math.min(4000, remaining));
       } catch {}
       changes.push({ issueKey: f.issueKey, field: f.field === 'status' ? 'Status' : 'Fix version', change: f.change,
         changedAt: jiraChange?.changedAt ?? null, from: jiraChange?.from ?? null, to: jiraChange?.to ?? null });
@@ -178,8 +189,10 @@ export function createClaimTools(services) {
       const counts = Object.fromEntries(RISKS.map(r => [r, claims.filter(c => c.risk === r).length]));
       return {
         status: claims.length ? 'CLAIMS_RANKED' : 'NO_CLAIMS', workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), counts,
-        claims: claims.slice(0, 10).map(({ approval, heldAt, failures, wording, ...c }, i) => ({ rank: i + 1, ...c,
+        claims: claims.slice(0, 10).map(({ approval, heldAt, failures, wording, revision, ...c }, i) => ({ rank: i + 1, ...c,
           failures: failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })) })),
+        coverage: ctx.complete ? 'ALL_CLAIMS' : 'PARTIAL',
+        ...(ctx.complete ? {} : { coverageNote: 'Only the first claims could be checked in time (up to 30). Others were not checked.' }),
         readOnly: true
       };
     }),
@@ -201,6 +214,21 @@ export function createClaimTools(services) {
           : exact.risk === 'HELD' ? 'This wording was approved, but its Jira evidence changed. It is held.' : NEXT[exact.risk],
         nextAction: ok(exact) ? (exact.risk === 'AT_RISK' ? NEXT.AT_RISK : 'None.') : exact.risk === 'HELD' && exact.hasApprovedFallback
           ? 'Call check-launch-copy to see whether the approved fallback is usable now.' : NEXT[exact.risk] };
+      // An approved fallback is promisable only in the situation it was approved for:
+      // its primary is held by a release change, and its own Jira evidence matches now.
+      const fb = ctx.fallbacks.find(c => normalizeText(c.wording).replace(/[.!]+$/, '') === want);
+      if (fb) {
+        const f = await assess(ctx, fb);
+        const primary = claims.find(c => c.claimRef === fb.fallbackFor.claimId);
+        const usable = ok(f) && primary?.risk === 'HELD' && primary.revision === fb.fallbackFor.revision &&
+          primary.failures.some(x => x.field === 'fixVersion');
+        return { ...base, answer: usable ? 'YES' : 'NO', canPromise: usable, isApprovedFallback: true,
+          ...(usable ? { approvedWording: f.wording } : { claimLabel: f.claimLabel }), risk: f.risk, issueKeys: f.issueKeys,
+          reason: usable ? 'This is the approved fallback. Its primary claim is held by a release change, and the fallback\'s Jira evidence matches now.'
+            : !ok(f) ? 'This fallback is not approved, or its Jira evidence does not match now.'
+            : 'This is an approved fallback, but its primary claim is not held by a release change, so use the primary wording.',
+          nextAction: usable ? 'Use this wording exactly.' : 'Call check-launch-copy for the wording approved right now.' };
+      }
       const words = t => new Set(normalizeText(t).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
       const asked = words(p.promise);
       const closest = claims.filter(ok).map(c => {
@@ -229,6 +257,8 @@ export function createClaimTools(services) {
       return {
         status: !matches.length ? 'NO_CLAIMS_FOUND' : matches.some(m => m.verdict !== 'OK') ? 'HOLD' : 'CLEAR',
         workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), matches,
+        coverage: ctx.complete ? 'ALL_CLAIMS' : 'PARTIAL',
+        ...(ctx.complete ? {} : { coverageNote: 'Only the first claims could be checked in time (up to 30). Others were not checked.' }),
         note: 'Only exact claim wording is matched. Reworded promises are not detected.'
       };
     }),

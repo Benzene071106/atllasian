@@ -4,7 +4,8 @@ import { claimBadge, evidenceBadge } from '../static/frontend/claim-badge.mjs';
 
 test('badges say Approved, Held or Needs review, and every held state says what happens next', () => {
   assert.deepEqual(claimBadge('APPROVED', 'PASS'), { tone: 'pass', text: 'Approved' });
-  for (const [a, v] of [['APPROVED', 'FAIL'], ['APPROVED', 'UNKNOWN'], ['NEEDS_REVIEW', 'PASS']]) {
+  assert.match(claimBadge('APPROVED', 'UNKNOWN').next, /could not be read/);
+  for (const [a, v] of [['APPROVED', 'FAIL'], ['NEEDS_REVIEW', 'PASS']]) {
     const b = claimBadge(a, v);
     assert.equal(b.text, 'Held'); assert.equal(b.tone, 'fail'); assert.match(b.next, /re-approves/);
   }

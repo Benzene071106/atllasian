@@ -22,15 +22,16 @@ export default function ReleaseNotesCheck() {
     <div role="status" aria-live="polite">
       {result?.workspaces && <div className="notice"><p>Pick the workspace for this release:</p><div className="fields">{result.workspaces.map(w=><button key={w.id} className="secondary" onClick={()=>check(w.id)}>{w.name}</button>)}</div></div>}
       {result?.status==='HOLD' && !result.matches && !result.workspaces && <div className="notice bad"><strong>Not checked</strong><p>{result.reason}</p></div>}
-      {result?.status==='NO_CLAIMS_FOUND' && <div className="notice"><strong>No Launch Proof claims found in this page</strong><p>{result.note}</p></div>}
+      {result?.status==='NO_CLAIMS_FOUND' && <div className="notice"><strong>No Launch Proof claims found in this page</strong><p>{result.note}</p>{result.coverageNote && <p>{result.coverageNote}</p>}</div>}
       {result?.matches?.length > 0 && <>
-        <p className={'next-step'+(result.status==='CLEAR'?' good':'')}>{result.status==='CLEAR' ? 'Every claim in this page is approved with current Jira evidence.' : 'Fix the claims marked “Remove or replace” before publishing.'}</p>
+        <p className={'next-step'+(result.status==='CLEAR'?' good':'')}>{result.status==='CLEAR' ? 'No held claims found (exact wording only).' : 'Fix the claims marked “Remove or replace” before publishing.'}</p>
         <ul className="slip-comparison">{result.matches.map((m,i)=><li key={i}>
           <div className="tile-meta"><span className={'pill '+pill[m.verdict][0]}>{pill[m.verdict][1]}</span><span className="pill neutral">{riskName[m.risk]}</span></div>
           <p className="tile-title">“{m.claimLabel}”</p>
           {m.failures.map((f,j)=><p key={j} className="muted">{f.issueKey}: {f.change}</p>)}
           <p><strong>Next:</strong> {m.nextAction}</p>
         </li>)}</ul>
+        {result.coverageNote && <p className="notice bad">{result.coverageNote}</p>}
         <p className="muted">{result.workspaceName} · checked {new Date(result.checkedAt).toLocaleString()} · {result.note}</p>
       </>}
     </div>

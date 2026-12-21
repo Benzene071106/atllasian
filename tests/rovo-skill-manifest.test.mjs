@@ -2,8 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8');
-const skill = readFileSync(new URL('../skills/launch-claim-checker/SKILL.md', import.meta.url), 'utf8');
+const manifest = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+const skill = readFileSync(new URL('../skills/launch-claim-checker/SKILL.md', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 test('rovo skill matches Forge rules and adds no scopes', () => {
   const front = skill.match(/^---\n([\s\S]*?)\n---\n/)[1];
