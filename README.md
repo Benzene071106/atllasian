@@ -50,6 +50,7 @@ Inbox Proof (browser) ──► parse .eml ──► compare subject, preview, b
 - **Evidence receipt.** Every answer ends with "Checked N claims against M Jira issues just now", and says "Incomplete" when not every claim could be checked.
 - **SAMPLE scenario.** On a site with no Launch Proof workspace, the agent answers from a built-in sample (PDF export slipped to release 2.1) and labels every answer "SAMPLE scenario, not your data". The sample lives only in memory for that request; nothing is read from or written to your site.
 - **Scenario Map.** "Compare all release slips" now also shows a grid: one cell per single or paired slip, labelled Hold / Copy only / Email OK. Click or press Enter on a cell to read its plan. Jira is unchanged.
+- **First-run guide.** The Launch Proof home opens with a short guide: what it is for, a one-click start of the 2-click sample, and a visible "Skip guide" button ("Show guide again" brings it back). The choice is kept in this browser only; nothing is stored in Forge and no feature is ever blocked.
 - **Jira issue panel** shows how many approved launch claims depend on the issue. Moving it out of the release holds them.
 - **Check release notes** (Confluence page menu) finds exact claim wording on the page and marks each sentence "Can stay" or "Remove or replace". Reworded promises are not detected.
 
