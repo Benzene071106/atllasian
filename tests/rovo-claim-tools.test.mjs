@@ -148,3 +148,34 @@ test('storage text keeps sentences across inline tags and decodes entities', () 
   assert.equal(normalizeText(storageToText('<p>A&amp;B “ok”</p><p>x<em>y</em></p>')), 'a&b "ok" xy');
   assert.equal(storageToText('&amp;lt;'), '&lt;');
 });
+
+import { readOnlyRepository } from '../src/rovo-claim-tools.mjs';
+import { createWorkspaceService } from '../src/workspace-service.mjs';
+test('actions write nothing, even when Jira evidence fails and the workspace service would remember it', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  f.release[300] = undefined;
+  const writes = [];
+  const store = { workspace: { id: 'w', name: 'Q1 launch', pageId: '9', memberIds: ['r'], authorIds: [], reviewerIds: ['r'] } };
+  const spy = name => async () => { writes.push(name); return true; };
+  const full = {
+    getWorkspace: async id => id === 'w' ? structuredClone(store.workspace) : null,
+    listRecentWorkspaceIds: async () => ['w'],
+    rememberWorkspace: spy('rememberWorkspace'), insertWorkspace: spy('insertWorkspace'),
+    insertClaim: spy('insertClaim'), compareAndSet: spy('compareAndSet'), ensureIndexed: spy('ensureIndexed')
+  };
+  const ro = readOnlyRepository(full);
+  assert.deepEqual(Object.keys(ro).sort(), ['getWorkspace', 'listRecentWorkspaceIds']);
+  const workspaces = createWorkspaceService({ repository: ro, actorId: 'r', readPage: async id => ({ id, status: 'current' }) });
+  assert.equal((await workspaces.mine()).length, 1);
+  await workspaces.get('w');
+  // Same services as production wiring, over the fixture claims.
+  const results = [];
+  for (const fn of ['findClaimsAtRisk', 'explainHold', 'draftReviewRequest', 'checkText', ...(f.tools.canPromise ? ['canPromise'] : [])]) {
+    results.push(await f.tools[fn]({ promise: 'PDF export ships on launch day.', text: 'PDF export ships on launch day.' }, ctx));
+  }
+  assert.equal(results[0].counts.HELD, 2);
+  assert.equal(results[1].status, 'HELD');
+  assert.deepEqual(writes, []);
+  assert.deepEqual(f.writes, []);
+});
