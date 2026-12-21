@@ -34,6 +34,14 @@ export function stateText(approvalState, liveState) {
     : { state: 'Its earlier approval was withdrawn because Jira evidence no longer matches.', next: 'Fix the Jira evidence or revise the claim, then resubmit it for review.' };
   return { state: matches ? 'Approved.' : 'Jira evidence could not be confirmed.', next: matches ? 'None.' : NEXT.UNVERIFIED };
 }
+// One plain sentence about the fallback, so replies never blur "none", "not approved" and "not usable yet".
+export function fallbackNote(fallbackState, heldByRelease) {
+  if (!fallbackState) return 'No fallback exists yet for this claim.';
+  if (fallbackState !== 'APPROVED') return 'A fallback exists but is not approved yet.';
+  return heldByRelease
+    ? 'An approved fallback exists and the release change makes it eligible. It is usable only if its own Jira evidence passes now.'
+    : 'The approved fallback exists but only becomes usable after a confirmed release change.';
+}
 const label = text => (text.length > 120 ? text.slice(0, 117) + '…' : text);
 
 function describe(failure, issue) {
@@ -113,7 +121,8 @@ export function createClaimTools(services, { sample } = {}) {
     const approval = c.approvals.findLast(d => d.decision === 'APPROVE' && d.revisionNumber === c.revisionNumber);
     const wasApproved = Boolean(approval) && ['APPROVED', 'NEEDS_REVIEW'].includes(c.approvalState);
     const fb = await s.repository.getClaim(w.id, fallbackId(c.id, c.revisionNumber)).catch(() => null);
-    const hasApprovedFallback = fb?.approvalState === 'APPROVED' && fb.fallbackFor?.claimId === c.id && fb.fallbackFor.revision === c.revisionNumber;
+    const linked = fb?.fallbackFor?.claimId === c.id && fb.fallbackFor.revision === c.revisionNumber;
+    const hasApprovedFallback = linked && fb.approvalState === 'APPROVED';
     const failures = live.results.filter(r => r.state === 'FAIL').map(r => {
       const field = c.requirements.find(q => q.id === r.requirementId)?.field;
       const issue = evidence.get(r.issueId);
@@ -127,7 +136,7 @@ export function createClaimTools(services, { sample } = {}) {
       claimRef: c.id, risk, claimLabel: label(c.wording), wording: c.wording, revision: c.revisionNumber,
       issueKeys: [...new Set([...evidence.values()].map(i => i.key))].sort(),
       dependencies: new Set(c.requirements.map(r => r.issueId)).size,
-      hasApprovedFallback, failures, ...(() => { const t = stateText(c.approvalState, live.state); return { state: t.state, nextAction: risk === 'NEEDS_APPROVAL' ? t.next : NEXT[risk] }; })(),
+      hasApprovedFallback, fallbackNote: fallbackNote(linked ? fb.approvalState : null, live.state === 'FAIL' && wasApproved && failures.some(x => x.field === 'fixVersion')), failures, ...(() => { const t = stateText(c.approvalState, live.state); return { state: t.state, nextAction: risk === 'NEEDS_APPROVAL' ? t.next : risk === 'AT_RISK' && linked ? 'Get the existing fallback approved by a reviewer.' : NEXT[risk] }; })(),
       approval: wasApproved ? { wording: approval.wording, approvedAt: approval.at } : null,
       heldAt: c.audit.findLast(a => a.after === 'NEEDS_REVIEW')?.at ?? null
     };
@@ -187,7 +196,7 @@ export function createClaimTools(services, { sample } = {}) {
     return {
       status: 'HELD', claimRef: claim.claimRef, checkedAt: new Date().toISOString(),
       approvedWordingOnHold: claim.approval.wording, approvedAt: claim.approval.approvedAt,
-      heldInLaunchProofAt: claim.heldAt, changes, hasApprovedFallback: claim.hasApprovedFallback,
+      heldInLaunchProofAt: claim.heldAt, changes, hasApprovedFallback: claim.hasApprovedFallback, fallbackNote: claim.fallbackNote,
       nextAction: claim.hasApprovedFallback
         ? 'Call check-launch-copy to see whether the approved fallback is usable now.'
         : NEXT.HELD,
@@ -243,7 +252,7 @@ export function createClaimTools(services, { sample } = {}) {
       }
       if (exact) return { ...base, answer: ok(exact) ? 'YES' : 'NO', canPromise: ok(exact), ...(usableFallback ? { usableFallback } : {}),
         ...(ok(exact) ? { approvedWording: exact.wording } : { claimLabel: exact.claimLabel }),
-        risk: exact.risk, issueKeys: exact.issueKeys,
+        risk: exact.risk, issueKeys: exact.issueKeys, fallbackNote: exact.fallbackNote,
         failures: exact.failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })),
         reason: ok(exact) ? 'This exact wording is approved and its Jira evidence matches now.'
           : usableFallback ? 'No for that sentence: its Jira evidence changed. You may use the approved fallback instead.'
@@ -322,7 +331,7 @@ export function createClaimTools(services, { sample } = {}) {
         '',
         why.hasApprovedFallback
           ? 'An approved fallback exists for this claim. Please confirm it in Launch Proof before anything is sent.'
-          : 'There is no approved fallback yet.',
+          : why.fallbackNote,
         'Please open this claim in Launch Proof in Confluence to re-approve, revise, or archive it.',
         '',
         'Nothing has been sent and no Jira data was changed.'

@@ -384,3 +384,42 @@ test('answers put the final step before the receipt, and app prompts hide IDs', 
   const notes = readFileSync(new URL('../static/frontend/ReleaseNotesCheck.jsx', import.meta.url), 'utf8');
   assert.ok(notes.indexOf('result.receipt') > notes.indexOf('result.matches.map'), 'receipt renders after the verdict rows');
 });
+
+import { fallbackNote } from '../src/rovo-claim-tools.mjs';
+import { readdirSync } from 'node:fs';
+test('an approved fallback that is not yet eligible is described plainly, never as unavailable', async () => {
+  assert.match(fallbackNote(null, false), /No fallback exists yet/);
+  assert.match(fallbackNote('PENDING_REVIEW', false), /exists but is not approved yet/);
+  assert.match(fallbackNote('APPROVED', false), /approved fallback exists but only becomes usable after a confirmed release change/);
+  assert.match(fallbackNote('APPROVED', true), /release change makes it eligible/);
+  // Primary healthy, approved CSV fallback exists (the staging situation before any slip).
+  const f = await fixture();
+  const ranked = await f.tools.findClaimsAtRisk({}, ctx);
+  const pdf = ranked.claims.find(c => c.claimLabel.startsWith('PDF'));
+  assert.equal(pdf.hasApprovedFallback, true);
+  assert.match(pdf.fallbackNote, /approved fallback exists but only becomes usable after a confirmed release change/);
+  assert.match((await f.tools.canPromise({ promise: 'PDF export ships on launch day.' }, ctx)).fallbackNote, /only becomes usable/);
+  assert.match((await f.tools.canPromise({ promise: 'CSV export ships on launch day.' }, ctx)).reason, /eligible only after a confirmed release change/);
+  const dark = ranked.claims.find(c => c.claimLabel.startsWith('Dark'));
+  assert.match(dark.fallbackNote, /No fallback exists yet/);
+  // Held by a release change: the note says eligible, and explain-hold carries it.
+  f.release[200] = '21';
+  const why = await f.tools.explainHold({}, ctx);
+  assert.match(why.fallbackNote, /release change makes it eligible/);
+  assert.match((await f.tools.draftReviewRequest({}, ctx)).body, /An approved fallback exists/);
+  assert.deepEqual(f.writes, []);
+});
+
+test('no shipped text claims an approved fallback is unavailable when it is only not yet eligible', () => {
+  const files = ['src', 'static/frontend'].flatMap(d => readdirSync(new URL('../' + d, import.meta.url), { recursive: true })
+    .filter(n => /\.(mjs|jsx|js)$/.test(n) && !n.includes('dist') && !n.includes('node_modules')).map(n => d + '/' + n));
+  for (const file of files) {
+    const text = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+    assert.doesNotMatch(text, /no approved fallback (is )?available/i, file);
+    assert.doesNotMatch(text, /No current reviewer-approved fallback/, file);
+  }
+  const m = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(m, /When a result has fallbackNote, say it plainly and exactly/);
+  const skill = readFileSync(new URL('../skills/launch-claim-checker/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /approved, but only usable after a confirmed release change/);
+});
