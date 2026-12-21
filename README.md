@@ -49,6 +49,7 @@ Inbox Proof (browser) ──► parse .eml ──► compare subject, preview, b
 - **Check a pasted message.** `check-text` checks a sales reply, support macro or post for exact claim wording that is held or not approved.
 - **Evidence receipt.** Every answer ends with "Checked N claims against M Jira issues just now", and says "Incomplete" when not every claim could be checked.
 - **SAMPLE scenario.** On a site with no Launch Proof workspace, the agent answers from a built-in sample (PDF export slipped to release 2.1) and labels every answer "SAMPLE scenario, not your data". The sample lives only in memory for that request; nothing is read from or written to your site.
+- **Scenario Map.** "Compare all release slips" now also shows a grid: one cell per single or paired slip, labelled Hold / Copy only / Email OK. Click or press Enter on a cell to read its plan. Jira is unchanged.
 - **Jira issue panel** shows how many approved launch claims depend on the issue. Moving it out of the release holds them.
 - **Check release notes** (Confluence page menu) finds exact claim wording on the page and marks each sentence "Can stay" or "Remove or replace". Reworded promises are not detected.
 
