@@ -36,6 +36,9 @@ async function verifyEntry(runtime, label) {
   const outsidePanel = await runtime.handler({ call: { functionKey: 'issueDependents', payload: { issueId: '1' } },
     context: { extension: { type: 'confluence:globalPage', issue: { id: '1' } } } }, { principal: { accountId: 'runtime-smoke-account' } });
   assert.equal(outsidePanel.ok, false, `${label}: issue dependents only run in the Jira issue panel`);
+  const notesOutsidePage = await runtime.handler({ call: { functionKey: 'releaseNotesCheck', payload: {} },
+    context: { extension: { type: 'jira:issuePanel' } } }, { principal: { accountId: 'runtime-smoke-account' } });
+  assert.equal(notesOutsidePage.ok, false, `${label}: release notes check only runs from a Confluence page action`);
   const unauthenticated = await runtime.handler(event, {});
   assert.deepEqual(unauthenticated, {
     ok: false,

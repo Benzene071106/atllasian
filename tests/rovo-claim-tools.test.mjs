@@ -127,3 +127,24 @@ test('lastFieldChange picks the newest matching history item', () => {
   assert.equal(lastFieldChange(h, 'fixVersion'), null);
   assert.equal(lastFieldChange(null, 'status'), null);
 });
+
+import { storageToText, normalizeText } from '../src/rovo-claim-tools.mjs';
+test('release notes check flags held claim wording and clears approved wording', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  const page = storageToText('<h2>What&#39;s new</h2><p><strong>PDF export</strong> ships on launch day.</p><p>Dark mode ships on launch&nbsp;day.</p><p>Other text.</p>');
+  const r = await f.tools.checkText({ text: page }, ctx);
+  assert.equal(r.status, 'HOLD');
+  assert.deepEqual(r.matches.map(m => [m.claimLabel, m.verdict]), [['PDF export ships on launch day.', 'REMOVE_OR_REPLACE'], ['Dark mode ships on launch day.', 'OK']]);
+  assert.match(r.matches[0].nextAction, /approved fallback/);
+  assert.deepEqual(f.writes, []);
+  const clear = await f.tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
+  assert.equal(clear.status, 'CLEAR');
+  assert.equal((await f.tools.checkText({ text: 'Nothing relevant.' }, ctx)).status, 'NO_CLAIMS_FOUND');
+  assert.equal((await f.tools.checkText({}, ctx)).status, 'HOLD');
+});
+
+test('storage text keeps sentences across inline tags and decodes entities', () => {
+  assert.equal(normalizeText(storageToText('<p>A&amp;B “ok”</p><p>x<em>y</em></p>')), 'a&b "ok" xy');
+  assert.equal(storageToText('&amp;lt;'), '&lt;');
+});
