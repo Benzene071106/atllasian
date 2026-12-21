@@ -33,6 +33,9 @@ async function verifyEntry(runtime, label) {
     ok: true,
     data: { accountId: 'runtime-smoke-account' }
   }, `${label}: session must use the Forge runtime principal`);
+  const outsidePanel = await runtime.handler({ call: { functionKey: 'issueDependents', payload: { issueId: '1' } },
+    context: { extension: { type: 'confluence:globalPage', issue: { id: '1' } } } }, { principal: { accountId: 'runtime-smoke-account' } });
+  assert.equal(outsidePanel.ok, false, `${label}: issue dependents only run in the Jira issue panel`);
   const unauthenticated = await runtime.handler(event, {});
   assert.deepEqual(unauthenticated, {
     ok: false,

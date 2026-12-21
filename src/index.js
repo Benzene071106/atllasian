@@ -8,6 +8,7 @@ import { createForgeRepository } from './forge-repository.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { createClaimService } from './claim-service.mjs';
 import { changedIssue, createMonitor } from './monitor.mjs';
+import { countApprovedDependents } from './issue-dependents.mjs';
 
 import {validationAllowed,runCloudValidation} from './cloud-validation.mjs';
 
@@ -84,6 +85,12 @@ define('myWorkspaces',(s,p)=>s.workspaces.mine({pageId:typeof p.pageId==='string
 define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
+// Issue ID comes from the Forge panel context, never the payload.
+define('issueDependents',s=>{
+  const id=s.extension?.issue?.id;
+  if(s.extension?.type!=='jira:issuePanel'||typeof id!=='string'&&typeof id!=='number')throw Error('Invalid Jira issue ID');
+  return countApprovedDependents(repository,String(id));
+});
 define('listRehearsalIssues',(s,p)=>s.claims.listRehearsalIssues(p));
 define('compareReleaseSlips',async(s,{workspaceId,claimId})=>{
   const {pageId}=await s.workspaces.get(workspaceId);
