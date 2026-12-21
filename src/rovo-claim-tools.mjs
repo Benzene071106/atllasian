@@ -224,11 +224,18 @@ export function createClaimTools(services, { sample } = {}) {
       const exact = claims.find(c => normalizeText(c.wording).replace(/[.!]+$/, '') === want);
       const base = { workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), readOnly: true,
         finalStep: 'Before sending, run Inbox Proof on the exact queued email.' };
-      if (exact) return { ...base, answer: ok(exact) ? 'YES' : 'NO', canPromise: ok(exact),
+      let usableFallback;
+      if (exact?.risk === 'HELD' && exact.failures.some(x => x.field === 'fixVersion')) {
+        const raw = ctx.fallbacks.find(c => c.fallbackFor?.claimId === exact.claimRef && c.fallbackFor.revision === exact.revision);
+        const f = raw && await assess(ctx, raw);
+        if (f && ok(f)) usableFallback = { wording: f.wording, issueKeys: f.issueKeys };
+      }
+      if (exact) return { ...base, answer: ok(exact) ? 'YES' : 'NO', canPromise: ok(exact), ...(usableFallback ? { usableFallback } : {}),
         ...(ok(exact) ? { approvedWording: exact.wording } : { claimLabel: exact.claimLabel }),
         risk: exact.risk, issueKeys: exact.issueKeys,
         failures: exact.failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })),
         reason: ok(exact) ? 'This exact wording is approved and its Jira evidence matches now.'
+          : usableFallback ? 'No for that sentence: its Jira evidence changed. You may use the approved fallback instead.'
           : exact.risk === 'HELD' ? 'This wording was approved, but its Jira evidence changed. It is held.' : NEXT[exact.risk],
         nextAction: ok(exact) ? (exact.risk === 'AT_RISK' ? NEXT.AT_RISK : 'None.') : exact.risk === 'HELD' && exact.hasApprovedFallback
           ? 'Call check-launch-copy to see whether the approved fallback is usable now.' : NEXT[exact.risk] };
@@ -244,7 +251,7 @@ export function createClaimTools(services, { sample } = {}) {
           ...(usable ? { approvedWording: f.wording } : { claimLabel: f.claimLabel }), risk: f.risk, issueKeys: f.issueKeys,
           reason: usable ? 'This is the approved fallback. Its primary claim is held by a release change, and the fallback\'s Jira evidence matches now.'
             : !ok(f) ? 'This fallback is not approved, or its Jira evidence does not match now.'
-            : 'This is an approved fallback, but its primary claim is not held by a release change, so use the primary wording.',
+            : 'A fallback becomes eligible only after a confirmed release change. The primary claim is not held by one now.',
           nextAction: usable ? 'Use this wording exactly.' : 'Call check-launch-copy for the wording approved right now.' };
       }
       const words = t => new Set(normalizeText(t).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
@@ -254,7 +261,8 @@ export function createClaimTools(services, { sample } = {}) {
         return { c, score: asked.size ? shared / asked.size : 0 };
       }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
       return { ...base, answer: 'NO', canPromise: false,
-        reason: 'No approved claim has this exact wording. Do not promise it unless a reviewer approves it in Launch Proof.',
+        reason: ctx.complete ? 'No approved claim has this exact wording. Do not promise it unless a reviewer approves it in Launch Proof.'
+          : 'No approved claim with this exact wording was found, and the check stopped early (incomplete), so not every claim was checked. Do not promise it.',
         closestApprovedWording: closest.map(({ c }) => ({ wording: c.wording, issueKeys: c.issueKeys })),
         nextAction: closest.length ? 'Use one of the approved sentences exactly, or register the new wording as a claim for review.'
           : 'Register the wording as a claim in Launch Proof and get reviewer approval.' };
@@ -276,9 +284,10 @@ export function createClaimTools(services, { sample } = {}) {
       return {
         // The headline states the exact-wording limit up front. Never "clear" or "all approved".
         headline: held ? 'Held or unapproved claim wording found. Remove or replace it before sending.'
+          : !ctx.complete ? 'Check incomplete (exact wording only): not every claim could be checked, so nothing here is cleared.'
           : matches.length ? 'No held claims found (exact wording only). Reworded promises are not checked.'
           : 'No Launch Proof claim wording found (exact wording only). Reworded promises are not checked.',
-        status: !matches.length ? 'NO_CLAIMS_FOUND' : held ? 'HOLD' : 'NO_HELD_FOUND_EXACT_ONLY',
+        status: held ? 'HOLD' : !ctx.complete ? 'INCOMPLETE' : !matches.length ? 'NO_CLAIMS_FOUND' : 'NO_HELD_CLAIMS_FOUND',
         workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), matches,
         coverage: ctx.complete ? 'ALL_CLAIMS' : 'PARTIAL',
         ...(ctx.complete ? {} : { coverageNote: 'Only the first claims could be checked in time (up to 30). Others were not checked.' }),

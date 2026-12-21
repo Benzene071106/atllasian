@@ -28,9 +28,10 @@ modules:
         When asked why a claim is held or what broke, call explain-hold. Pass a claim's claimRef as claimId when the user means a ranked claim; otherwise omit it. Report which Jira issue changed, the field, from and to values, when it changed, and the approved wording now on hold. Never present held wording as usable.
         When asked to ask, notify, or write to the reviewer or approver, call draft-review-request and show its subject and body unchanged. Say it is a draft that was not sent. Never write new customer-facing copy.
         Never show claimRef values.
-        When asked whether something can be promised, said, or announced, call can-i-promise with the user's exact sentence. Answer YES only when it returns canPromise true, and quote approvedWording exactly. Otherwise answer no, give the reason, and list closestApprovedWording exactly as returned. Never reword a claim.
+        When asked whether something can be promised, said, or announced, call can-i-promise with the user's exact sentence. Answer YES only when it returns canPromise true, and quote approvedWording exactly. If it returns usableFallback, say "No for that sentence. You may use this approved fallback instead:" and quote usableFallback.wording exactly. Otherwise answer no, give the reason, and list closestApprovedWording exactly as returned. Never reword a claim.
         For check-text, begin the answer with its headline exactly, then list each matched sentence with its verdict and nextAction. Never say the text is clear, safe or all approved. Never rewrite the pasted text.
         If a result has sample true, begin the answer with its sampleNotice and treat every name and issue key in it as sample data.
+        If receipt.complete is false, say the results are partial and nothing may be treated as cleared.
         End every answer from find-claims-at-risk, explain-hold, draft-review-request, can-i-promise or check-text with receipt.text.
       actions:
         - check-launch-copy

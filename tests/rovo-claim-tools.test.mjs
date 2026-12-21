@@ -140,7 +140,7 @@ test('release notes check flags held claim wording and clears approved wording',
   assert.match(r.matches[0].nextAction, /approved fallback/);
   assert.deepEqual(f.writes, []);
   const clear = await f.tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
-  assert.equal(clear.status, 'NO_HELD_FOUND_EXACT_ONLY');
+  assert.equal(clear.status, 'NO_HELD_CLAIMS_FOUND');
   assert.match(clear.headline, /^No held claims found \(exact wording only\)/);
   assert.equal(JSON.stringify(clear).includes('CLEAR'), false);
   assert.equal((await f.tools.checkText({ text: 'Nothing relevant.' }, ctx)).status, 'NO_CLAIMS_FOUND');
@@ -165,7 +165,8 @@ test('can-i-promise says yes only for exact approved wording with matching Jira 
   assert.equal(held.approvedWording, undefined);
   assert.equal(held.risk, 'HELD');
   assert.deepEqual(held.failures.map(x => x.issueKey), ['CN-2']);
-  assert.match(held.nextAction, /check-launch-copy/);
+  assert.equal(held.usableFallback.wording, 'CSV export ships on launch day.');
+  assert.match(held.reason, /You may use the approved fallback/);
   const draft = await f.tools.canPromise({ promise: 'Draft promise.' }, ctx);
   assert.equal(draft.canPromise, false);
   const near = await f.tools.canPromise({ promise: 'Dark mode will ship next week' }, ctx);
@@ -212,7 +213,7 @@ test('can-i-promise says yes to the approved fallback only after its primary sli
   const before = await f.tools.canPromise({ promise: 'CSV export ships on launch day.' }, ctx);
   assert.equal(before.canPromise, false);
   assert.equal(before.isApprovedFallback, true);
-  assert.match(before.reason, /primary claim is not held/);
+  assert.match(before.reason, /eligible only after a confirmed release change/);
   f.release[200] = '21';
   const after = await f.tools.canPromise({ promise: 'CSV export ships on launch day' }, ctx);
   assert.equal(after.answer, 'YES');
@@ -247,8 +248,15 @@ test('ranking says when only part of the workspace was checked', async () => {
   const part = await tools.findClaimsAtRisk({}, ctx);
   assert.equal(part.coverage, 'PARTIAL');
   assert.match(part.coverageNote, /up to 30/);
+  calls = 0;
   const notes = await tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
   assert.equal(notes.coverage, 'PARTIAL');
+  assert.equal(notes.status, 'INCOMPLETE', 'an incomplete check never says nothing is held');
+  assert.match(notes.headline, /nothing here is cleared/);
+  calls = 0;
+  const p = await tools.canPromise({ promise: 'Something never registered.' }, ctx);
+  assert.equal(p.canPromise, false);
+  assert.match(p.reason, /incomplete/);
   assert.equal(notes.receipt.complete, false);
   assert.match(notes.receipt.text, /Incomplete \(complete: false\)/);
 });
@@ -298,4 +306,20 @@ test('a site with no workspace gets a clearly labelled SAMPLE scenario, with no 
   // Without the sample option, behaviour is unchanged.
   assert.equal((await f.tools.findClaimsAtRisk({}, ctx)).status, 'HOLD');
   assert.deepEqual(f.writes, []);
+});
+
+test('no usable fallback is offered when the fallback is not approved or its evidence fails', async () => {
+  const f = await fixture();
+  f.release[200] = '21'; f.release[100] = '21';
+  const r = await f.tools.canPromise({ promise: 'PDF export ships on launch day.' }, ctx);
+  assert.equal(r.canPromise, false);
+  assert.equal(r.usableFallback, undefined);
+  const g = await fixture();
+  g.release[200] = '21';
+  const tools = createClaimTools(() => ({ ...g.services, repository: { ...g.services.repository,
+    getClaim: async (w, id) => { const c = await g.services.repository.getClaim(w, id); return c?.fallbackFor ? { ...c, approvalState: 'PENDING_REVIEW' } : c; } } }));
+  const r2 = await tools.canPromise({ promise: 'PDF export ships on launch day.' }, ctx);
+  assert.equal(r2.usableFallback, undefined);
+  assert.equal((await tools.canPromise({ promise: 'CSV export ships on launch day.' }, ctx)).canPromise, false);
+  assert.deepEqual([...f.writes, ...g.writes], []);
 });
