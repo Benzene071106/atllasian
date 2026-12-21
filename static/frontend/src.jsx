@@ -8,6 +8,7 @@ import CloudValidation from './CloudValidation.jsx';
 import LaunchCopy from './LaunchCopy.jsx';
 import { HeldClaimReview } from './HeldClaimReview.jsx';
 import { parseClaimReviewPath } from './claim-review-link.mjs';
+import ReleaseNotesCheck from './ReleaseNotesCheck.jsx';
 
 function App({siteUrl}) {
   const [reference,setReference] = useState('');
@@ -60,5 +61,5 @@ view.getContext().then(async context=>{
       return;
     }
   }
-  root.render(context.moduleKey==='launch-proof-copy'?<LaunchCopy/>:<App siteUrl={context.siteUrl}/>);
+  root.render(context.moduleKey==='launch-proof-copy'?<LaunchCopy/>:context.moduleKey==='launch-proof-release-notes'?<ReleaseNotesCheck/>:<App siteUrl={context.siteUrl}/>);
 }).catch(()=>root.render(<App/>));

@@ -13,6 +13,14 @@ const NEXT = {
   NEEDS_APPROVAL: 'Submit the claim and get independent reviewer approval.',
   COVERED: 'No action. An approved fallback covers a release slip.'
 };
+export const normalizeText = t => String(t).normalize('NFKC').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
+// Confluence storage format to plain text. Block tags become line breaks.
+export function storageToText(html) {
+  return String(html).slice(0, 500000)
+    .replace(/<(br|\/p|\/li|\/h[1-6]|\/div|\/td|\/th|\/tr)\b[^>]*>/gi, '\n').replace(/<[^>]*>/g, '')
+    .replace(/&nbsp;/g, ' ').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
+    .replace(/&#(\d{1,6});/g, (_, n) => String.fromCodePoint(Math.min(+n, 0x10ffff))).replace(/&amp;/g, '&');
+}
 const label = text => (text.length > 120 ? text.slice(0, 117) + '…' : text);
 
 function describe(failure, issue) {
@@ -84,7 +92,7 @@ export function createClaimTools(services) {
       : c.approvalState !== 'APPROVED' ? 'NEEDS_APPROVAL'
       : hasApprovedFallback ? 'COVERED' : 'AT_RISK';
     return {
-      claimRef: c.id, risk, claimLabel: label(c.wording),
+      claimRef: c.id, risk, claimLabel: label(c.wording), wording: c.wording,
       issueKeys: [...new Set([...evidence.values()].map(i => i.key))].sort(),
       dependencies: new Set(c.requirements.map(r => r.issueId)).size,
       hasApprovedFallback, failures, nextAction: NEXT[risk],
@@ -163,12 +171,31 @@ export function createClaimTools(services) {
       const counts = Object.fromEntries(RISKS.map(r => [r, claims.filter(c => c.risk === r).length]));
       return {
         status: claims.length ? 'CLAIMS_RANKED' : 'NO_CLAIMS', workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), counts,
-        claims: claims.slice(0, 10).map(({ approval, heldAt, failures, ...c }, i) => ({ rank: i + 1, ...c,
+        claims: claims.slice(0, 10).map(({ approval, heldAt, failures, wording, ...c }, i) => ({ rank: i + 1, ...c,
           failures: failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })) })),
         readOnly: true
       };
     }),
     explainHold: guard((ctx, p) => explain(ctx, p.claimId)),
+    // Finds exact claim wording in release notes text and says whether each one may stay.
+    checkText: guard(async (ctx, p) => {
+      if (typeof p.text !== 'string') return { status: 'HOLD', reason: 'The page text could not be read.' };
+      const text = normalizeText(p.text);
+      const found = (await rank(ctx)).filter(c => text.includes(normalizeText(c.wording)));
+      const matches = found.map(c => ({
+        claimLabel: c.claimLabel, risk: c.risk, issueKeys: c.issueKeys,
+        failures: c.failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })),
+        verdict: ['COVERED', 'AT_RISK'].includes(c.risk) ? 'OK' : 'REMOVE_OR_REPLACE',
+        nextAction: ['COVERED', 'AT_RISK'].includes(c.risk) ? 'Keep. Evidence and approval are current.'
+          : c.risk === 'HELD' && c.hasApprovedFallback ? 'Replace it with the approved fallback from Launch Send Check, or remove it.'
+          : NEXT[c.risk]
+      }));
+      return {
+        status: !matches.length ? 'NO_CLAIMS_FOUND' : matches.some(m => m.verdict !== 'OK') ? 'HOLD' : 'CLEAR',
+        workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), matches,
+        note: 'Only exact claim wording is matched. Reworded promises are not detected.'
+      };
+    }),
     draftReviewRequest: guard(async (ctx, p) => {
       const why = await explain(ctx, p.claimId);
       if (why.status !== 'HELD') return { ...why, status: 'NOTHING_TO_REQUEST' };

@@ -33,6 +33,9 @@ async function verifyEntry(runtime, label) {
     ok: true,
     data: { accountId: 'runtime-smoke-account' }
   }, `${label}: session must use the Forge runtime principal`);
+  const notesOutsidePage = await runtime.handler({ call: { functionKey: 'releaseNotesCheck', payload: {} },
+    context: { extension: { type: 'jira:issuePanel' } } }, { principal: { accountId: 'runtime-smoke-account' } });
+  assert.equal(notesOutsidePage.ok, false, `${label}: release notes check only runs from a Confluence page action`);
   const unauthenticated = await runtime.handler(event, {});
   assert.deepEqual(unauthenticated, {
     ok: false,

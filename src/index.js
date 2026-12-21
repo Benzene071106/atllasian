@@ -1,6 +1,6 @@
 import ResolverImport from '@forge/resolver';
 import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
-import { createClaimTools } from './rovo-claim-tools.mjs';
+import { createClaimTools, storageToText } from './rovo-claim-tools.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -84,6 +84,17 @@ define('myWorkspaces',(s,p)=>s.workspaces.mine({pageId:typeof p.pageId==='string
 define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
+// Page ID comes from the Forge content action context, never the payload.
+define('releaseNotesCheck',async(s,p)=>{
+  const pageId=s.extension?.content?.id;
+  if(s.extension?.type!=='confluence:contentAction'||typeof pageId!=='string'||!/^\d{1,32}$/.test(pageId))throw Error('Confluence page unavailable');
+  const text=await withDeadline(async()=>{
+    const r=await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`,{headers:{Accept:'application/json'}});
+    if(!r.ok)throw Error('Confluence page unavailable');
+    return storageToText((await r.json())?.body?.storage?.value??'');
+  });
+  return claimTools.checkText({workspaceId:typeof p.workspaceId==='string'?p.workspaceId:undefined,text},{accountId:s.actorId});
+});
 define('listRehearsalIssues',(s,p)=>s.claims.listRehearsalIssues(p));
 define('compareReleaseSlips',async(s,{workspaceId,claimId})=>{
   const {pageId}=await s.workspaces.get(workspaceId);

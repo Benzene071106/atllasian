@@ -111,6 +111,12 @@ modules:
         function: resolver
       title: Launch Send Check
       viewportSize: large
+    - key: launch-proof-release-notes
+      resource: main
+      resolver:
+        function: resolver
+      title: Check release notes
+      viewportSize: large
   confluence:globalPage:
     - key: launch-proof-home
       resource: main
