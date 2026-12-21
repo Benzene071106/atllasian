@@ -72,9 +72,9 @@ try{
  // Simulate asynchronous backend invalidation while detail is open.
  await page.evaluate(()=>{window.__lpTestState.postponed=true});
  await page.getByRole('button',{name:'Refresh claim list'}).click();
- await page.getByRole('button',{name:/CSV and PDF exports.*FAIL/}).waitFor();
+ await page.getByRole('button',{name:/CSV and PDF exports.*Jira changed/}).waitFor();
  const article=page.locator('article.notice');
- await article.getByText('Evidence FAIL',{exact:true}).waitFor({timeout:3000});
+ await article.getByText('Jira changed',{exact:true}).waitFor({timeout:3000});
  console.log('PASS refresh keeps open detail synchronized with current evidence');
  await page.getByText('Revise claim',{exact:true}).click();
  await page.getByLabel('Revised wording').fill('CSV export is available at launch.');
@@ -120,7 +120,7 @@ try{
  await reviewer.getByText('Saved: APPROVED / PASS').waitFor();
  await reviewer.evaluate(()=>{window.__lpTestState.postponed=true});
  await reviewer.getByRole('button',{name:'Refresh claim list'}).click();
- await review.getByText('NEEDS REVIEW',{exact:true}).waitFor();
+ await review.getByText('Held',{exact:true}).first().waitFor();
  await review.getByText('Approval history',{exact:true}).click();
  await review.getByText(/Automatic monitor/).waitFor();
  assert.equal(await review.getByRole('button',{name:'Approve',exact:true}).count(),0);
