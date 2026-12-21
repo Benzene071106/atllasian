@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { invoke } from '@forge/bridge';
 import RehearsalHandoff from './RehearsalHandoff.jsx';
 import CombinedSlipResults from './CombinedSlipResults.jsx';
+import ScenarioMap from './ScenarioMap.jsx';
 
 const labels = {
   EMAIL_FALLBACK_READY:'Approved email survives',
@@ -34,6 +35,7 @@ export default function ReleaseSlipComparison({workspaceId,claimId,siteUrl,disab
     {result?.reason && <p role="status">{result.reason}</p>}
     {result?.rows?.length > 0 && <>
       <p role="status">Single-issue rehearsal. Run Inbox Proof before sending.</p>
+      <ScenarioMap rows={result.rows} combined={result.combined}/>
       <ul>{result.rows.map(row => <li key={row.issueKey}>
         <h3>{row.issueKey}</h3>
         <strong>{labels[row.outcome] ?? 'Hold'}</strong>
