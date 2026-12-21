@@ -13,7 +13,7 @@ Use this skill when a user asks whether they can promise, announce, say, or emai
 3. If `canPromise` is true, answer "Yes" and quote `approvedWording` exactly. Mention `nextAction` if it is not "None.".
 4. If `usableFallback` is present, answer "No for that sentence. You may use this approved fallback instead:" and quote `usableFallback.wording` exactly.
 5. Otherwise answer "No" and give `reason`. If there are failures, name the Jira issue keys and what changed. If `closestApprovedWording` is present, list those sentences exactly as returned.
-6. If `sample` is true, start with `sampleNotice`. End with `receipt.text`, then `finalStep`.
+6. If `sample` is true, start with `sampleNotice`. Then say `finalStep`. The very last line of the answer is `receipt.text`.
 
 Rules:
 - Never write, reword, or suggest new customer-facing wording.

@@ -23,6 +23,17 @@ export function storageToText(html) {
 }
 // Jira names are user-controlled text. Keep one short line so they cannot pose as instructions.
 export const jiraName = v => (v == null ? null : String(v).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60));
+// Plain words for where a claim is in review, so replies never call a withdrawn approval "initial".
+export function stateText(approvalState, liveState) {
+  const matches = liveState === 'PASS';
+  if (approvalState === 'DRAFT') return { state: 'Draft: it has not been submitted for review.', next: 'The author submits it for review in Launch Proof, then a different reviewer approves it.' };
+  if (approvalState === 'PENDING_REVIEW') return { state: 'Waiting for the reviewer to approve it.', next: 'The reviewer opens the claim in Launch Proof to approve or reject it.' };
+  if (approvalState === 'REJECTED') return { state: 'Rejected by the reviewer.', next: 'The author revises it and submits it again.' };
+  if (approvalState === 'NEEDS_REVIEW') return matches
+    ? { state: 'Its earlier approval was withdrawn when Jira evidence changed. Jira matches again now, but the wording is not approved until it is reviewed again.', next: 'The author resubmits it for review in Launch Proof, then a different reviewer approves it again.' }
+    : { state: 'Its earlier approval was withdrawn because Jira evidence no longer matches.', next: 'Fix the Jira evidence or revise the claim, then resubmit it for review.' };
+  return { state: matches ? 'Approved.' : 'Jira evidence could not be confirmed.', next: matches ? 'None.' : NEXT.UNVERIFIED };
+}
 const label = text => (text.length > 120 ? text.slice(0, 117) + '…' : text);
 
 function describe(failure, issue) {
@@ -116,7 +127,7 @@ export function createClaimTools(services, { sample } = {}) {
       claimRef: c.id, risk, claimLabel: label(c.wording), wording: c.wording, revision: c.revisionNumber,
       issueKeys: [...new Set([...evidence.values()].map(i => i.key))].sort(),
       dependencies: new Set(c.requirements.map(r => r.issueId)).size,
-      hasApprovedFallback, failures, nextAction: NEXT[risk],
+      hasApprovedFallback, failures, ...(() => { const t = stateText(c.approvalState, live.state); return { state: t.state, nextAction: risk === 'NEEDS_APPROVAL' ? t.next : NEXT[risk] }; })(),
       approval: wasApproved ? { wording: approval.wording, approvedAt: approval.at } : null,
       heldAt: c.audit.findLast(a => a.after === 'NEEDS_REVIEW')?.at ?? null
     };
@@ -152,7 +163,7 @@ export function createClaimTools(services, { sample } = {}) {
   async function explain(ctx, claimId) {
     const claim = await pickHeld(ctx, claimId);
     if (!claim || claim.risk !== 'HELD') {
-      return { status: 'NO_HOLD', reason: claim ? 'This claim is not held right now.' : 'No claim in this workspace is held right now.',
+      return { status: 'NO_HOLD', reason: claim ? `This claim is not held by a Jira change right now. ${claim.state}` : 'No claim in this workspace is held right now.',
         ...(claim ? { risk: claim.risk, nextAction: claim.nextAction } : {}) };
     }
     const changes = [];
@@ -236,7 +247,7 @@ export function createClaimTools(services, { sample } = {}) {
         failures: exact.failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })),
         reason: ok(exact) ? 'This exact wording is approved and its Jira evidence matches now.'
           : usableFallback ? 'No for that sentence: its Jira evidence changed. You may use the approved fallback instead.'
-          : exact.risk === 'HELD' ? 'This wording was approved, but its Jira evidence changed. It is held.' : NEXT[exact.risk],
+          : exact.risk === 'HELD' ? 'This wording was approved, but its Jira evidence changed. It is held.' : `This wording is not approved to use right now. ${exact.state}`,
         nextAction: ok(exact) ? (exact.risk === 'AT_RISK' ? NEXT.AT_RISK : 'None.') : exact.risk === 'HELD' && exact.hasApprovedFallback
           ? 'Call check-launch-copy to see whether the approved fallback is usable now.' : NEXT[exact.risk] };
       // An approved fallback is promisable only in the situation it was approved for:
@@ -296,7 +307,7 @@ export function createClaimTools(services, { sample } = {}) {
     }),
     draftReviewRequest: guard(async (ctx, p) => {
       const why = await explain(ctx, p.claimId);
-      if (why.status !== 'HELD') return { ...why, status: 'NOTHING_TO_REQUEST' };
+      if (why.status !== 'HELD') return { ...why, status: 'NOTHING_TO_REQUEST', note: 'No note was drafted: a reviewer note is only drafted when an approved claim is held by a Jira change. Say what state the claim is in (reason) and what is needed (nextAction). Do not draft or invent anything else.' };
       const keys = [...new Set(why.changes.map(c => c.issueKey).filter(Boolean))];
       const lines = why.changes.map(c => `- ${c.issueKey ?? 'A Jira issue'}: ${c.field.toLowerCase()} ${c.from && c.to ? `changed from "${c.from}" to "${c.to}"` : c.change}${c.changedAt ? ` on ${c.changedAt.slice(0, 10)}` : ''}.`);
       const body = [

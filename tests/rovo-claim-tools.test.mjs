@@ -323,3 +323,64 @@ test('no usable fallback is offered when the fallback is not approved or its evi
   assert.equal((await tools.canPromise({ promise: 'CSV export ships on launch day.' }, ctx)).canPromise, false);
   assert.deepEqual([...f.writes, ...g.writes], []);
 });
+
+import { stateText } from '../src/rovo-claim-tools.mjs';
+import { readFileSync } from 'node:fs';
+test('a withdrawn approval is described plainly, never as initial approval', async () => {
+  assert.match(stateText('NEEDS_REVIEW', 'PASS').state, /withdrawn.*Jira matches again/);
+  assert.match(stateText('NEEDS_REVIEW', 'PASS').next, /resubmits/);
+  for (const a of ['DRAFT', 'PENDING_REVIEW', 'REJECTED', 'NEEDS_REVIEW', 'APPROVED']) {
+    for (const v of ['PASS', 'FAIL', 'UNKNOWN']) assert.doesNotMatch(JSON.stringify(stateText(a, v)), /initial/i);
+  }
+  // Staging case: approved once, withdrawn after a Jira change, Jira matches again now.
+  const f = await fixture();
+  f.release[200] = '21';
+  const cmd = (id, action, v) => null;
+  const claim = f.services.repository.getClaim;
+  const tools = createClaimTools(() => ({ ...f.services, repository: { ...f.services.repository,
+    getClaim: async (w, id) => { const c = await claim(w, id); return id === 'pdf' ? { ...c, approvalState: 'NEEDS_REVIEW' } : c; } } }));
+  f.release[200] = '20';
+  const why = await tools.explainHold({ claimId: 'pdf' }, ctx);
+  assert.equal(why.status, 'NO_HOLD');
+  assert.match(why.reason, /not held by a Jira change.*withdrawn/);
+  const draft = await tools.draftReviewRequest({ claimId: 'pdf' }, ctx);
+  assert.equal(draft.status, 'NOTHING_TO_REQUEST');
+  assert.equal(draft.body, undefined);
+  assert.match(draft.nextAction, /resubmits it for review/);
+  const promise = await tools.canPromise({ promise: 'PDF export ships on launch day.' }, ctx);
+  assert.equal(promise.canPromise, false);
+  assert.match(promise.reason, /not approved to use right now.*withdrawn/);
+});
+
+test('a status change also holds an approved claim, with explain-hold and a draft note', async () => {
+  const f = await fixture();
+  const s = f.services;
+  const tools = createClaimTools(() => ({ ...s, requestIssue: async id => ({ ok: true, status: 200, json: async () => ({ id, key: { 100: 'CN-1', 200: 'CN-2', 300: 'CN-3', 400: 'CN-4' }[id],
+    fields: { status: { id: id === '300' ? 'todo' : 'done', name: id === '300' ? 'To Do' : 'Done' }, fixVersions: [{ id: '20', name: 'v20' }] } }) }) }));
+  const why = await tools.explainHold({}, ctx);
+  assert.equal(why.status, 'HELD');
+  assert.equal(why.changes[0].issueKey, 'CN-3');
+  assert.equal(why.changes[0].field, 'Status');
+  assert.match(why.changes[0].change, /To Do/);
+  assert.equal(why.hasApprovedFallback, false);
+  const draft = await tools.draftReviewRequest({}, ctx);
+  assert.equal(draft.status, 'DRAFT_ONLY');
+  assert.match(draft.body, /Dark mode ships on launch day/);
+});
+
+test('answers put the final step before the receipt, and app prompts hide IDs', async () => {
+  const f = await fixture();
+  const r = await f.tools.canPromise({ promise: 'Dark mode ships on launch day.' }, ctx);
+  const keys = Object.keys(r);
+  assert.ok(keys.indexOf('finalStep') < keys.indexOf('receipt'));
+  assert.equal(keys.at(-1), 'receipt');
+  const m = readFileSync(new URL('../manifest.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(m, /receipt\.text as the very last line\. Put any final step/);
+  const skill = readFileSync(new URL('../skills/launch-claim-checker/SKILL.md', import.meta.url), 'utf8');
+  assert.match(skill, /Then say `finalStep`\. The very last line of the answer is `receipt.text`/);
+  const ui = readFileSync(new URL('../static/frontend/ClaimRovoCheck.jsx', import.meta.url), 'utf8');
+  assert.equal([...ui.matchAll(/Never show the workspace or claim IDs/g)].length, 3);
+  assert.equal([...ui.matchAll(/Inbox Proof on the exact queued email/g)].length, 3);
+  const notes = readFileSync(new URL('../static/frontend/ReleaseNotesCheck.jsx', import.meta.url), 'utf8');
+  assert.ok(notes.indexOf('result.receipt') > notes.indexOf('result.matches.map'), 'receipt renders after the verdict rows');
+});

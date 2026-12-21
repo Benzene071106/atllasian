@@ -24,7 +24,6 @@ export default function ReleaseNotesCheck() {
       {result?.status==='HOLD' && !result.matches && !result.workspaces && <div className="notice bad"><strong>Not checked</strong><p>{result.reason}</p></div>}
       {result?.sample && <p className="notice bad"><strong>{result.sampleNotice}</strong></p>}
       {result?.headline && <p className="next-step">{result.headline}</p>}
-      {result?.receipt && <p>{result.receipt.text}</p>}
       {result?.coverageNote && <p className="notice bad">{result.coverageNote}</p>}
       {result?.matches?.length > 0 && <>
         <ul className="slip-comparison">{result.matches.map((m,i)=><li key={i}>
@@ -35,6 +34,7 @@ export default function ReleaseNotesCheck() {
         </li>)}</ul>
         <p className="muted">{result.workspaceName} · checked {new Date(result.checkedAt).toLocaleString()}</p>
       </>}
+      {result?.receipt && <p>{result.receipt.text}</p>}
     </div>
   </main>;
 }

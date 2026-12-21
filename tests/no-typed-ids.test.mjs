@@ -67,7 +67,8 @@ test('Rovo holds instead of guessing when the workspace or claim is ambiguous', 
   for (const mine of [[], [{ id: 'a' }, { id: 'b' }]]) {
     const { run, calls } = action({ mine, primary: 'pdf' });
     assert.equal((await run({ comparisonMode: 'all' }, ctx)).status, 'HOLD');
-    assert.equal(calls.some(c => c[0] === 'copy'), false);
+    // Several workspaces may be probed for approved wording, but never checked with a guessed claim or mode.
+    assert.equal(calls.some(c => c[0] === 'copy' && (c[1].claimId || c[1].rehearseAll || c[1].slipIssueKey)), false);
   }
   const { run, calls } = action({ mine: [{ id: 'launch' }], primary: undefined });
   assert.equal((await run({ slipIssueKey: 'KAN-2' }, ctx)).status, 'HOLD');
@@ -108,4 +109,21 @@ test('Rovo lists workspace names on ambiguity so the user picks by name', async 
   const r = await run({ comparisonMode: 'all' }, ctx);
   assert.equal(r.status, 'HOLD');
   assert.deepEqual(r.workspaces, [{ id: 'a', name: 'Alpha' }, { id: 'b', name: 'Beta' }]);
+});
+
+test('with several workspaces Rovo picks the only one that has approved wording, else asks once', async () => {
+  const approved = { ...page, checkedAt: '2026-12-21T00:00:00.000Z', approved: [{ claimId: 'c', wording: 'Download reports as CSV.', issueKeys: ['CN-1'] }] };
+  const make = withApproved => createLaunchCopyAction(() => ({
+    workspaces: { mine: async () => [{ id: 'a', name: 'A', pageId: '1' }, { id: 'b', name: 'B', pageId: '2' }, { id: 'c', name: 'C', pageId: '3' }],
+      get: async id => ({ pageId: { a: '1', b: '2', c: '3' }[id], id }) },
+    claims: { launchCopy: async q => withApproved.includes(q.workspaceId) ? approved : page },
+    primaryClaimId: async () => undefined
+  }));
+  const one = await make(['b'])({}, ctx);
+  assert.equal(one.status, 'APPROVED_COPY_AVAILABLE');
+  assert.equal(one.approved[0].wording, 'Download reports as CSV.');
+  const two = await make(['a', 'b'])({}, ctx);
+  assert.equal(two.status, 'HOLD');
+  assert.deepEqual(two.workspaces.map(w => w.name), ['A', 'B', 'C']);
+  assert.equal((await make([])({}, ctx)).status, 'HOLD');
 });
