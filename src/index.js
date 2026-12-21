@@ -1,6 +1,6 @@
 import ResolverImport from '@forge/resolver';
 import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
-import { createClaimTools, storageToText } from './rovo-claim-tools.mjs';
+import { createClaimTools, storageToText, readOnlyRepository } from './rovo-claim-tools.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -27,7 +27,12 @@ async function readPage(id){
 }
 export const rovoLaunchCopy = createLaunchCopyAction(services);
 const requestChangelog=(id,startAt,maxResults)=>api.asUser().requestJira(route`/rest/api/3/issue/${id}/changelog?startAt=${startAt}&maxResults=${maxResults}`,{headers:{Accept:'application/json'}});
-const claimTools=createClaimTools(context=>({...services(context),repository,requestIssue,requestChangelog}));
+const readRepository=readOnlyRepository(repository);
+const claimTools=createClaimTools(context=>{
+  const actorId=context?.accountId;
+  if(!actorId)throw Error('Authentication required');
+  return {workspaces:createWorkspaceService({repository:readRepository,actorId,readPage}),repository:readRepository,requestIssue,requestChangelog};
+});
 export const rovoFindClaimsAtRisk=claimTools.findClaimsAtRisk;
 export const rovoExplainHold=claimTools.explainHold;
 export const rovoDraftReviewRequest=claimTools.draftReviewRequest;
@@ -90,7 +95,7 @@ define('getClaim',(s,p)=>s.claims.get(p));
 define('issueDependents',s=>{
   const id=s.extension?.issue?.id;
   if(s.extension?.type!=='jira:issuePanel'||typeof id!=='string'&&typeof id!=='number')throw Error('Invalid Jira issue ID');
-  return countApprovedDependents(repository,String(id));
+  return countApprovedDependents(readRepository,String(id));
 });
 // Page ID comes from the Forge content action context, never the payload.
 define('releaseNotesCheck',async(s,p)=>{

@@ -44,6 +44,13 @@ export function lastFieldChange(histories, field) {
   return found;
 }
 
+// Read methods only. Passing this to the workspace service also stops it saving the
+// "recent workspaces" list, so these actions write nothing to app storage.
+const READS = ['getWorkspace', 'listRecentWorkspaceIds', 'scanWorkspaces', 'getClaim', 'listClaimIds', 'scanAffected'];
+export function readOnlyRepository(repository) {
+  return Object.freeze(Object.fromEntries(READS.filter(k => typeof repository[k] === 'function').map(k => [k, repository[k].bind(repository)])));
+}
+
 export function createClaimTools(services) {
   async function open(payload, context) {
     const accountId = context?.principal?.accountId ?? context?.accountId;
