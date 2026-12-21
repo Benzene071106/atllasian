@@ -248,3 +248,49 @@ test('ranking says when only part of the workspace was checked', async () => {
   const notes = await tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
   assert.equal(notes.coverage, 'PARTIAL');
 });
+
+import { sampleServices } from '../src/rovo-sample.mjs';
+test('every answer ends with an evidence receipt', async () => {
+  const f = await fixture();
+  const r = await f.tools.findClaimsAtRisk({}, ctx);
+  assert.equal(r.receipt.claimsChecked, 3);
+  assert.equal(r.receipt.jiraIssues, 4);
+  assert.equal(r.receipt.complete, true);
+  assert.match(r.receipt.text, /^Checked 3 claims against 4 Jira issues just now\.$/);
+  const one = await f.tools.explainHold({ claimId: 'dark' }, ctx);
+  assert.match(one.receipt.text, /Checked 1 claim against 2 Jira issues/);
+  assert.equal((await f.tools.findClaimsAtRisk({}, {})).receipt, undefined, 'holds carry no receipt');
+});
+
+test('check-text checks a pasted reply sentence by sentence', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  const r = await f.tools.checkText({ text: 'Hi Sam,\nGood news: PDF export ships on launch day. Dark mode ships on launch day.\nThanks' }, ctx);
+  assert.equal(r.status, 'HOLD');
+  assert.deepEqual(r.matches.map(m => m.verdict), ['REMOVE_OR_REPLACE', 'OK']);
+  assert.ok(r.receipt);
+  assert.equal((await f.tools.checkText({ text: ' ' }, ctx)).status, 'HOLD');
+});
+
+test('a site with no workspace gets a clearly labelled SAMPLE scenario, with no tenant reads past the lookup', async () => {
+  const f = await fixture();
+  f.workspaces.mine = async () => [];
+  let repoReads = 0;
+  const base = f.services;
+  const tools = createClaimTools(() => ({ ...base, repository: new Proxy(base.repository, { get(t, k) { repoReads++; return t[k]; } }) }), { sample: sampleServices });
+  const risk = await tools.findClaimsAtRisk({}, ctx);
+  assert.equal(risk.sample, true);
+  assert.match(risk.sampleNotice, /^SAMPLE scenario, not your data/);
+  assert.match(risk.workspaceName, /^SAMPLE/);
+  assert.match(risk.receipt.text, /^SAMPLE data\. Checked 2 claims/);
+  assert.deepEqual(risk.claims.map(c => [c.claimLabel, c.risk]), [['CSV and PDF exports are available at launch.', 'HELD'], ['Scheduled reports are available at launch.', 'AT_RISK']]);
+  const why = await tools.explainHold({}, ctx);
+  assert.deepEqual([why.changes[0].issueKey, why.changes[0].from, why.changes[0].to], ['SAMPLE-2', '2.0', '2.1']);
+  const yes = await tools.canPromise({ promise: 'CSV export is available at launch.' }, ctx);
+  assert.equal(yes.canPromise, true);
+  assert.equal(yes.sample, true);
+  assert.equal(repoReads, 0);
+  // Without the sample option, behaviour is unchanged.
+  assert.equal((await f.tools.findClaimsAtRisk({}, ctx)).status, 'HOLD');
+  assert.deepEqual(f.writes, []);
+});

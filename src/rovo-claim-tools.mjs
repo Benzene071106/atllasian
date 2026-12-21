@@ -53,16 +53,23 @@ export function readOnlyRepository(repository) {
   return Object.freeze(Object.fromEntries(READS.filter(k => typeof repository[k] === 'function').map(k => [k, repository[k].bind(repository)])));
 }
 
-export function createClaimTools(services) {
+const SAMPLE_NOTICE = 'SAMPLE scenario, not your data. This site has no Launch Proof workspace yet. Open Launch Proof in Confluence to create one.';
+
+export function createClaimTools(services, { sample } = {}) {
   async function open(payload, context) {
     const accountId = context?.principal?.accountId ?? context?.accountId;
     if (typeof accountId !== 'string' || !accountId) return { hold: { status: 'HOLD', reason: 'Rovo did not provide a signed-in user.' } };
     if (payload?.workspaceId !== undefined && !safeId(payload.workspaceId)) return { hold: { status: 'HOLD', reason: 'Pick the workspace by name.' } };
     if (payload?.claimId !== undefined && !safeId(payload.claimId)) return { hold: { status: 'HOLD', reason: 'Pick the claim from the ranked list.' } };
-    const s = services({ accountId });
-    let workspaceId = payload?.workspaceId;
+    let s = services({ accountId });
+    let workspaceId = payload?.workspaceId, isSample = false;
     if (workspaceId === undefined) {
-      const mine = await s.workspaces.mine({});
+      let mine = await s.workspaces.mine({});
+      if (!mine.length && sample) {
+        s = await sample();
+        mine = await s.workspaces.mine({});
+        isSample = true;
+      }
       if (mine.length !== 1) {
         return { hold: mine.length
           ? { status: 'HOLD', reason: 'More than one Launch Proof workspace matches. Ask the user to pick one by name, then call again with its id as workspaceId.',
@@ -81,11 +88,14 @@ export function createClaimTools(services) {
       return requests.get(id);
     };
     const start = Date.now();
+    const counted = { claims: 0, issues: new Set() };
     // Forge stops an invocation at 25 s. Evidence reads stop at 12 s; everything stops by 20 s.
-    return { s, w, readEvidence, deadline: start + 12000, hardStop: start + 20000, complete: true };
+    return { s, w, readEvidence, deadline: start + 12000, hardStop: start + 20000, complete: true, sample: isSample, counted };
   }
 
-  async function assess({ s, w, readEvidence, deadline }, c) {
+  async function assess({ s, w, readEvidence, deadline, counted }, c) {
+    counted.claims++;
+    for (const r of c.requirements) counted.issues.add(r.issueId);
     let evidence = new Map();
     try { evidence = await collectEvidence(readEvidence, c.requirements, { deadline }); } catch {}
     const live = verify(c.requirements, evidence);
@@ -177,7 +187,13 @@ export function createClaimTools(services) {
   const guard = fn => async (payload, context) => {
     try {
       const ctx = await open(payload ?? {}, context);
-      return ctx.hold ?? await fn(ctx, payload ?? {});
+      if (ctx.hold) return ctx.hold;
+      const result = await fn(ctx, payload ?? {});
+      const n = ctx.counted.claims, m = ctx.counted.issues.size;
+      // Evidence receipt: what was actually checked, so a capped or timed-out scan is never hidden.
+      const receipt = { claimsChecked: n, jiraIssues: m, complete: ctx.complete, checkedAt: new Date().toISOString(),
+        text: `${ctx.sample ? 'SAMPLE data. ' : ''}Checked ${n} claim${n === 1 ? '' : 's'} against ${m} Jira issue${m === 1 ? '' : 's'} just now${ctx.complete ? '.' : '. Incomplete: not every claim could be checked in time.'}` };
+      return { ...(ctx.sample ? { sample: true, sampleNotice: SAMPLE_NOTICE } : {}), ...result, receipt };
     } catch {
       return { status: 'HOLD', reason: 'The workspace or its live evidence could not be verified.' };
     }
@@ -243,7 +259,7 @@ export function createClaimTools(services) {
     }),
     // Finds exact claim wording in release notes text and says whether each one may stay.
     checkText: guard(async (ctx, p) => {
-      if (typeof p.text !== 'string') return { status: 'HOLD', reason: 'The page text could not be read.' };
+      if (typeof p.text !== 'string' || !p.text.trim() || p.text.length > 50000) return { status: 'HOLD', reason: 'The page text could not be read.' };
       const text = normalizeText(p.text);
       const found = (await rank(ctx)).filter(c => text.includes(normalizeText(c.wording)));
       const matches = found.map(c => ({

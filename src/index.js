@@ -1,6 +1,7 @@
 import ResolverImport from '@forge/resolver';
 import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
 import { createClaimTools, storageToText, readOnlyRepository } from './rovo-claim-tools.mjs';
+import { sampleServices } from './rovo-sample.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -32,11 +33,12 @@ const claimTools=createClaimTools(context=>{
   const actorId=context?.accountId;
   if(!actorId)throw Error('Authentication required');
   return {workspaces:createWorkspaceService({repository:readRepository,actorId,readPage}),repository:readRepository,requestIssue,requestChangelog};
-});
+},{sample:sampleServices});
 export const rovoFindClaimsAtRisk=claimTools.findClaimsAtRisk;
 export const rovoExplainHold=claimTools.explainHold;
 export const rovoDraftReviewRequest=claimTools.draftReviewRequest;
 export const rovoCanIPromise=claimTools.canPromise;
+export const rovoCheckText=claimTools.checkText;
 
 function services(context){
   const actorId=context?.accountId;

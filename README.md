@@ -33,7 +33,7 @@ Confluence page ──► Launch Proof workspace ──► claims (wording + lin
 Jira issue change ──► event trigger ──► re-verify ─┤──► NEEDS_REVIEW if evidence breaks
 5-minute schedule ──► reconciliation ──────────────┘
 Rovo agent ──► check-launch-copy action ──► approved wording / HOLD / fallback
-Rovo agent ──► find-claims-at-risk / explain-hold / draft-review-request ──► read-only answers
+Rovo agent ──► find-claims-at-risk / explain-hold / draft-review-request / check-text ──► read-only answers + evidence receipt
 Rovo skill launch-claim-checker ──► can-i-promise ──► YES only for exact approved wording
 Jira issue panel ──► "N approved launch claims depend on this issue"
 Confluence page ••• ──► Check release notes ──► Can stay / Remove or replace
@@ -46,6 +46,9 @@ Inbox Proof (browser) ──► parse .eml ──► compare subject, preview, b
 - **Why is it held?** `explain-hold` names the Jira issue and field that changed, the before and after values and when, read from the issue changelog, plus the approved wording now on hold.
 - **Ask the reviewer.** `draft-review-request` drafts a note. It never sends anything and only quotes stored approved wording.
 - **Can I promise X?** The reusable Rovo skill `launch-claim-checker` (Forge Preview module) calls `can-i-promise`. It answers yes only when the exact sentence is approved and its Jira evidence matches now, or when it is the approved fallback for a primary held by a release change.
+- **Check a pasted message.** `check-text` checks a sales reply, support macro or post for exact claim wording that is held or not approved.
+- **Evidence receipt.** Every answer ends with "Checked N claims against M Jira issues just now", and says "Incomplete" when not every claim could be checked.
+- **SAMPLE scenario.** On a site with no Launch Proof workspace, the agent answers from a built-in sample (PDF export slipped to release 2.1) and labels every answer "SAMPLE scenario, not your data". The sample lives only in memory for that request; nothing is read from or written to your site.
 - **Jira issue panel** shows how many approved launch claims depend on the issue. Moving it out of the release holds them.
 - **Check release notes** (Confluence page menu) finds exact claim wording on the page and marks each sentence "Can stay" or "Remove or replace". Reworded promises are not detected.
 

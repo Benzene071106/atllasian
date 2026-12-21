@@ -15,11 +15,11 @@ assert.equal(webpackVersion, '5.109.2', 'Use the webpack version pinned for this
 const entry = path.join(appRoot, 'src', 'index.js');
 
 async function verifyEntry(runtime, label) {
-  for (const name of ['handler', 'jiraChanged', 'reconcile', 'rovoLaunchCopy', 'rovoFindClaimsAtRisk', 'rovoExplainHold', 'rovoDraftReviewRequest', 'rovoCanIPromise']) {
+  for (const name of ['handler', 'jiraChanged', 'reconcile', 'rovoLaunchCopy', 'rovoFindClaimsAtRisk', 'rovoExplainHold', 'rovoDraftReviewRequest', 'rovoCanIPromise', 'rovoCheckText']) {
     assert.equal(typeof runtime[name], 'function', `${label}: missing ${name} export`);
   }
   assert.equal((await runtime.rovoLaunchCopy({ workspaceId: 'example' }, {})).status, 'HOLD');
-  for (const name of ['rovoFindClaimsAtRisk', 'rovoExplainHold', 'rovoDraftReviewRequest', 'rovoCanIPromise']) {
+  for (const name of ['rovoFindClaimsAtRisk', 'rovoExplainHold', 'rovoDraftReviewRequest', 'rovoCanIPromise', 'rovoCheckText']) {
     assert.equal((await runtime[name]({}, {})).status, 'HOLD', `${label}: ${name} must hold without a signed-in user`);
   }
   const event = {
