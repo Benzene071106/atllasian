@@ -140,7 +140,9 @@ test('release notes check flags held claim wording and clears approved wording',
   assert.match(r.matches[0].nextAction, /approved fallback/);
   assert.deepEqual(f.writes, []);
   const clear = await f.tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
-  assert.equal(clear.status, 'CLEAR');
+  assert.equal(clear.status, 'NO_HELD_FOUND_EXACT_ONLY');
+  assert.match(clear.headline, /^No held claims found \(exact wording only\)/);
+  assert.equal(JSON.stringify(clear).includes('CLEAR'), false);
   assert.equal((await f.tools.checkText({ text: 'Nothing relevant.' }, ctx)).status, 'NO_CLAIMS_FOUND');
   assert.equal((await f.tools.checkText({}, ctx)).status, 'HOLD');
 });
@@ -247,6 +249,8 @@ test('ranking says when only part of the workspace was checked', async () => {
   assert.match(part.coverageNote, /up to 30/);
   const notes = await tools.checkText({ text: 'Dark mode ships on launch day.' }, ctx);
   assert.equal(notes.coverage, 'PARTIAL');
+  assert.equal(notes.receipt.complete, false);
+  assert.match(notes.receipt.text, /Incomplete \(complete: false\)/);
 });
 
 import { sampleServices } from '../src/rovo-sample.mjs';
@@ -256,9 +260,9 @@ test('every answer ends with an evidence receipt', async () => {
   assert.equal(r.receipt.claimsChecked, 3);
   assert.equal(r.receipt.jiraIssues, 4);
   assert.equal(r.receipt.complete, true);
-  assert.match(r.receipt.text, /^Checked 3 claims against 4 Jira issues just now\.$/);
+  assert.match(r.receipt.text, /^Checked 3 of 3 claims against 4 Jira issues just now\.$/);
   const one = await f.tools.explainHold({ claimId: 'dark' }, ctx);
-  assert.match(one.receipt.text, /Checked 1 claim against 2 Jira issues/);
+  assert.match(one.receipt.text, /Checked 1 of 1 claim against 2 Jira issues/);
   assert.equal((await f.tools.findClaimsAtRisk({}, {})).receipt, undefined, 'holds carry no receipt');
 });
 
@@ -267,6 +271,7 @@ test('check-text checks a pasted reply sentence by sentence', async () => {
   f.release[200] = '21';
   const r = await f.tools.checkText({ text: 'Hi Sam,\nGood news: PDF export ships on launch day. Dark mode ships on launch day.\nThanks' }, ctx);
   assert.equal(r.status, 'HOLD');
+  assert.match(r.headline, /Remove or replace/);
   assert.deepEqual(r.matches.map(m => m.verdict), ['REMOVE_OR_REPLACE', 'OK']);
   assert.ok(r.receipt);
   assert.equal((await f.tools.checkText({ text: ' ' }, ctx)).status, 'HOLD');
@@ -282,7 +287,7 @@ test('a site with no workspace gets a clearly labelled SAMPLE scenario, with no 
   assert.equal(risk.sample, true);
   assert.match(risk.sampleNotice, /^SAMPLE scenario, not your data/);
   assert.match(risk.workspaceName, /^SAMPLE/);
-  assert.match(risk.receipt.text, /^SAMPLE data\. Checked 2 claims/);
+  assert.match(risk.receipt.text, /^SAMPLE data\. Checked 2 of 2 claims/);
   assert.deepEqual(risk.claims.map(c => [c.claimLabel, c.risk]), [['CSV and PDF exports are available at launch.', 'HELD'], ['Scheduled reports are available at launch.', 'AT_RISK']]);
   const why = await tools.explainHold({}, ctx);
   assert.deepEqual([why.changes[0].issueKey, why.changes[0].from, why.changes[0].to], ['SAMPLE-2', '2.0', '2.1']);

@@ -192,7 +192,9 @@ export function createClaimTools(services, { sample } = {}) {
       const n = ctx.counted.claims, m = ctx.counted.issues.size;
       // Evidence receipt: what was actually checked, so a capped or timed-out scan is never hidden.
       const receipt = { claimsChecked: n, jiraIssues: m, complete: ctx.complete, checkedAt: new Date().toISOString(),
-        text: `${ctx.sample ? 'SAMPLE data. ' : ''}Checked ${n} claim${n === 1 ? '' : 's'} against ${m} Jira issue${m === 1 ? '' : 's'} just now${ctx.complete ? '.' : '. Incomplete: not every claim could be checked in time.'}` };
+        text: `${ctx.sample ? 'SAMPLE data. ' : ''}` + (ctx.complete
+          ? `Checked ${n} of ${n} claim${n === 1 ? '' : 's'} against ${m} Jira issue${m === 1 ? '' : 's'} just now.`
+          : `Checked ${n} claim${n === 1 ? '' : 's'} against ${m} Jira issue${m === 1 ? '' : 's'} just now. Incomplete (complete: false): the check stopped early and more claims were not checked.`) };
       return { ...(ctx.sample ? { sample: true, sampleNotice: SAMPLE_NOTICE } : {}), ...result, receipt };
     } catch {
       return { status: 'HOLD', reason: 'The workspace or its live evidence could not be verified.' };
@@ -270,8 +272,13 @@ export function createClaimTools(services, { sample } = {}) {
           : c.risk === 'HELD' && c.hasApprovedFallback ? 'Replace it with the approved fallback from Launch Send Check, or remove it.'
           : NEXT[c.risk]
       }));
+      const held = matches.some(m => m.verdict !== 'OK');
       return {
-        status: !matches.length ? 'NO_CLAIMS_FOUND' : matches.some(m => m.verdict !== 'OK') ? 'HOLD' : 'CLEAR',
+        // The headline states the exact-wording limit up front. Never "clear" or "all approved".
+        headline: held ? 'Held or unapproved claim wording found. Remove or replace it before sending.'
+          : matches.length ? 'No held claims found (exact wording only). Reworded promises are not checked.'
+          : 'No Launch Proof claim wording found (exact wording only). Reworded promises are not checked.',
+        status: !matches.length ? 'NO_CLAIMS_FOUND' : held ? 'HOLD' : 'NO_HELD_FOUND_EXACT_ONLY',
         workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), matches,
         coverage: ctx.complete ? 'ALL_CLAIMS' : 'PARTIAL',
         ...(ctx.complete ? {} : { coverageNote: 'Only the first claims could be checked in time (up to 30). Others were not checked.' }),
