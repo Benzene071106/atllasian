@@ -71,7 +71,7 @@ modules:
           description: Use all for a contingency review of single and paired slips. Omit slipIssueKey in this mode.
     - key: find-claims-at-risk
       name: Find claims at risk
-      function: rovo-find-claims-at-risk
+      function: rovo-claims-at-risk
       actionVerb: GET
       description: Rank the launch claims in the user's Launch Proof workspace by risk from live Jira evidence. Read-only.
       inputs:
@@ -98,7 +98,7 @@ modules:
           description: The claimRef of a claim from find-claims-at-risk. Omit it to explain the highest-risk held claim.
     - key: draft-review-request
       name: Draft a review request
-      function: rovo-draft-review-request
+      function: rovo-draft-review
       actionVerb: GET
       description: Draft a note asking the reviewer to re-check a held claim. Never sends anything and writes no new launch copy.
       inputs:
@@ -192,11 +192,11 @@ modules:
   function:
     - key: rovo-launch-copy
       handler: index.rovoLaunchCopy
-    - key: rovo-find-claims-at-risk
+    - key: rovo-claims-at-risk
       handler: index.rovoFindClaimsAtRisk
     - key: rovo-explain-hold
       handler: index.rovoExplainHold
-    - key: rovo-draft-review-request
+    - key: rovo-draft-review
       handler: index.rovoDraftReviewRequest
     - key: rovo-can-i-promise
       handler: index.rovoCanIPromise
