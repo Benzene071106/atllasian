@@ -20,7 +20,7 @@ export async function rehearseClaimSlip({ baseline, issueKey, issueKeys = [issue
     return { ...response, json: async () => ({ ...issue, fields: { ...issue.fields, fixVersions } }) };
   });
   if (!projected?.fallbackFor) {
-    return result('HOLD', 'No current reviewer-approved fallback was verified for this slip.');
+    return result('HOLD', 'No fallback could be verified as usable for this slip. A fallback is usable only when it is approved and its own retained Jira evidence passes after the slip.');
   }
   return {
     ...(projected.fallbackEmail

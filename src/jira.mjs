@@ -5,9 +5,12 @@ export async function withDeadline(operation, timeoutMs=4000) {
   try {
     return await Promise.race([
       Promise.resolve().then(operation),
-      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Evidence request timed out')),timeoutMs);})
+      new Promise((_,reject)=>{timer=setTimeout(()=>reject(new EvidenceTimeout()),timeoutMs);})
     ]);
   } finally {clearTimeout(timer);}
+}
+class EvidenceTimeout extends Error {
+  constructor(){super('Evidence request timed out');}
 }
 export class EvidenceBudgetExceeded extends Error {
   constructor(){super('Jira evidence unavailable: time budget exceeded');}
@@ -29,8 +32,8 @@ export async function readIssue(requestIssue, reference, {timeoutMs=4000}={}) {
     if (/^[0-9]+$/.test(reference) && issue.id !== reference) return {state:'UNKNOWN',reason:'Unexpected issue identity'};
     return {state:'AVAILABLE', evidence:{id:issue.id,key:issue.key,statusId:fields.status.id,statusName:typeof fields.status.name === 'string' ? fields.status.name.slice(0,200) : fields.status.id,fixVersionIds:[...new Set(fields.fixVersions.map(v=>v.id))].sort(),fixVersions:fields.fixVersions.map(v=>({id:v.id,name:typeof v.name === 'string' ? v.name.slice(0,200) : v.id}))}};
     },timeoutMs);
-  } catch {
-    return {state:'UNKNOWN',reason:'Jira evidence could not be retrieved'};
+  } catch (error) {
+    return {state:'UNKNOWN',reason:'Jira evidence could not be retrieved',...(error instanceof EvidenceTimeout&&{timedOut:true})};
   }
 }
 
@@ -42,7 +45,8 @@ export async function collectEvidence(requestIssue, requirements, {deadline=Date
     const remaining=deadline-Date.now();
     if(remaining<=0)throw new EvidenceBudgetExceeded();
     const result = await readIssue(requestIssue,id,{timeoutMs:Math.min(timeoutMs,remaining)});
-    if(Date.now()>=deadline)throw new EvidenceBudgetExceeded();
+    // A timer can fire slightly before Date.now() reaches the deadline; a read cut short by the budget is a budget stop.
+    if(Date.now()>=deadline||result.timedOut&&remaining<=timeoutMs)throw new EvidenceBudgetExceeded();
     if (result.state === 'AVAILABLE') evidence.set(id,result.evidence);
   }
   return evidence;

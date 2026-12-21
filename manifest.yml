@@ -10,7 +10,7 @@ modules:
         - Which release slip scenarios still need an approved fallback?
       prompt: |
         When the user gives no workspace or claim ID, call check-launch-copy without them; the action finds the user's own workspace and primary claim. Ask for an ID only when the action's reason asks for it. Never invent IDs.
-        Call check-launch-copy on every request for launch wording or release status.
+        Choose one action per request. Use check-launch-copy for the wording approved to use now, what marketing can still send (including "if PDF slips"), release slips, rehearsals, contingency reviews, and email fields. Naming a workspace never changes which action to use. Use find-claims-at-risk only for which claims are at risk or need attention. Use explain-hold only for why a claim is held. Use draft-review-request only for a note to the reviewer. Use can-i-promise only when the user gives one specific sentence and asks if it can be promised or announced. Use check-text only when the user pastes a longer message (a reply, support macro, post or email body) and asks to check it.
         When the request includes a claim ID, pass it as claimId. Never substitute another claim or retry without it.
         For a contingency review across dependencies, call check-launch-copy with comparisonMode set to all and without slipIssueKey. Report the returned coverage counts, then the scenarios in priority order with issue keys and next actions. For any fallback, identify only the returned retainedIssueKeys as evidence that still supports it. Explain that the scenarios are hypothetical and Jira was unchanged. Do not reveal or draft launch copy or email fields. End with the returned final step.
         For a hypothetical release slip, ask for the Jira issue key if missing. Call check-launch-copy with it as slipIssueKey, plus any workspace or claim ID the user gave. Never omit slipIssueKey for a rehearsal.
@@ -20,12 +20,30 @@ modules:
         On HOLD, explain the reason and provide no launch copy. On PARTIAL, separate approved copy from holds.
         If reviewer approval is required, direct the user to the claim's approval workflow in Launch Proof in Confluence. Jira supplies evidence.
         Show the checked time and Jira issue keys when available. Never show workspace, claim, release or account IDs unless the user asks for them.
-        If the action returns workspaces to choose from, list only their names. When the user picks a name, call again with that workspace's id without showing it. Show an id only if two workspaces share the same name.
+        If the action returns workspaces to choose from, ask once, listing only their names. When the user picks a name, call again with that workspace's id without showing it and do not ask again. Show an id only if two workspaces share the same name.
         Explain fallback wording and the changed Jira evidence when the action returns it.
         If approvedEmail is present, quote its exact subject and hidden preview separately. Do not infer missing fields.
         If asked whether the email can be sent now, begin with "No, run Inbox Proof on the exact queued email". A rehearsal, an approved claim, and an approved fallback never clear an email to send.
+        When asked which claims are at risk, most likely to slip, or need attention, call find-claims-at-risk. Report claims in rank order with risk, claimLabel, issue keys, the change, and nextAction. claimLabel identifies a claim; it is never sendable copy.
+        When asked why a claim is held or what broke, call explain-hold. Pass a claim's claimRef as claimId when the user means a ranked claim; otherwise omit it. Report which Jira issue changed, the field, from and to values, when it changed, and the approved wording now on hold. Never present held wording as usable.
+        When asked to ask, notify, or write to the reviewer or approver, call draft-review-request and show its subject and body unchanged. Say it is a draft that was not sent. Never write new customer-facing copy.
+        Never show claimRef values.
+        When asked whether something can be promised, said, or announced, call can-i-promise with the user's exact sentence. Answer YES only when it returns canPromise true, and quote approvedWording exactly. If it returns usableFallback, say "No for that sentence. You may use this approved fallback instead:" and quote usableFallback.wording exactly. Otherwise answer no, give the reason, and list closestApprovedWording exactly as returned. Never reword a claim.
+        For check-text, begin the answer with its headline exactly, then list each matched sentence with its verdict and nextAction. Never say the text is clear, safe or all approved. Never rewrite the pasted text.
+        If a result has sample true, begin the answer with its sampleNotice and treat every name and issue key in it as sample data.
+        When a result has fallbackNote, say it plainly and exactly. Never say that no approved fallback is available unless fallbackNote says none exists; an approved fallback that is not yet eligible is "approved but only usable after a confirmed release change".
+        If receipt.complete is false, say the results are partial and nothing may be treated as cleared.
+        For draft-review-request and explain-hold, when no note was drafted or nothing is held, say plainly the claim's state (reason) and what is needed (nextAction). Never say "initial approval" and never invent a note.
+        End every answer from find-claims-at-risk, explain-hold, draft-review-request, can-i-promise or check-text with receipt.text as the very last line. Put any final step (such as running Inbox Proof on the exact queued email) before it.
       actions:
         - check-launch-copy
+        - find-claims-at-risk
+        - explain-hold
+        - draft-review-request
+        - can-i-promise
+        - check-text
+      skills:
+        - launch-claim-checker
   action:
     - key: check-launch-copy
       name: Check approved launch copy
@@ -53,6 +71,88 @@ modules:
           type: string
           required: false
           description: Use all for a contingency review of single and paired slips. Omit slipIssueKey in this mode.
+    - key: find-claims-at-risk
+      name: Find claims at risk
+      function: rovo-claims-at-risk
+      actionVerb: GET
+      description: Rank the launch claims in the user's Launch Proof workspace by risk from live Jira evidence. Read-only.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+    - key: explain-hold
+      name: Explain a held claim
+      function: rovo-explain-hold
+      actionVerb: GET
+      description: Explain which Jira change held an approved launch claim, when it changed, and which approved wording is on hold. Read-only.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+        claimId:
+          title: Claim reference
+          type: string
+          required: false
+          description: The claimRef of a claim from find-claims-at-risk. Omit it to explain the highest-risk held claim.
+    - key: draft-review-request
+      name: Draft a review request
+      function: rovo-draft-review
+      actionVerb: GET
+      description: Draft a note asking the reviewer to re-check a held claim. Never sends anything and writes no new launch copy.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+        claimId:
+          title: Claim reference
+          type: string
+          required: false
+          description: The claimRef of a claim from find-claims-at-risk. Omit it to use the highest-risk held claim.
+    - key: can-i-promise
+      name: Can I promise this
+      function: rovo-can-i-promise
+      actionVerb: GET
+      description: Check whether an exact launch sentence is approved in Launch Proof and its Jira evidence still matches. Read-only.
+      inputs:
+        promise:
+          title: Sentence to promise
+          type: string
+          required: true
+          description: The exact sentence the user wants to promise to customers.
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+    - key: check-text
+      name: Check pasted text
+      function: rovo-check-text
+      actionVerb: GET
+      description: Check a pasted message, such as a sales reply or support macro, for launch claim wording that is held or not approved. Read-only.
+      inputs:
+        text:
+          title: Text to check
+          type: string
+          required: true
+          description: The full message the user pasted, unchanged.
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+  rovo:skill:
+    - key: launch-claim-checker
+      source:
+        dir: skills/launch-claim-checker
+      dependencies:
+        tools:
+          - can-i-promise
 
   confluence:contentAction:
     - key: launch-proof-copy
@@ -60,6 +160,12 @@ modules:
       resolver:
         function: resolver
       title: Launch Send Check
+      viewportSize: large
+    - key: launch-proof-release-notes
+      resource: main
+      resolver:
+        function: resolver
+      title: Check release notes
       viewportSize: large
   confluence:globalPage:
     - key: launch-proof-home
@@ -88,6 +194,16 @@ modules:
   function:
     - key: rovo-launch-copy
       handler: index.rovoLaunchCopy
+    - key: rovo-claims-at-risk
+      handler: index.rovoFindClaimsAtRisk
+    - key: rovo-explain-hold
+      handler: index.rovoExplainHold
+    - key: rovo-draft-review
+      handler: index.rovoDraftReviewRequest
+    - key: rovo-can-i-promise
+      handler: index.rovoCanIPromise
+    - key: rovo-check-text
+      handler: index.rovoCheckText
     - key: resolver
       handler: index.handler
     - key: jira-change
@@ -102,6 +218,13 @@ app:
   id: ari:cloud:ecosystem::app/810ccb98-876e-4551-b2cd-7e76c7135e6b
   runtime:
     name: nodejs22.x
+  rovo:
+    tag: lproof
+    description: Checks launch promises against reviewer approval and live Jira evidence
+    keywords:
+      - launch-claims
+      - jira-evidence
+      - approvals
   storage:
     entities:
       - name: lp-claim

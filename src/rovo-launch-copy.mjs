@@ -30,7 +30,18 @@ export function createLaunchCopyAction(services) {
       const activePage = payload.context?.confluence?.contentId;
       if (workspaceId === undefined) {
         // Only workspaces this account can already open; never a guess across accounts.
-        const mine = workspaces.mine ? await workspaces.mine(activePage != null ? { pageId: String(activePage) } : {}) : [];
+        let mine = workspaces.mine ? await workspaces.mine(activePage != null ? { pageId: String(activePage) } : {}) : [];
+        // Several workspaces: pick the single one that has approved wording right now. Reads only.
+        if (mine.length > 1 && mine.length <= 5) {
+          const live = [];
+          await Promise.all(mine.map(async w => {
+            try {
+              const page = await claims.launchCopy({ workspaceId: w.id, pageId: w.pageId });
+              if (page?.approved?.length) live.push(w);
+            } catch { /* an unreadable workspace is never chosen */ }
+          }));
+          if (live.length === 1) mine = live;
+        }
         if (mine.length !== 1) {
           return mine.length
             ? { status: 'HOLD', reason: 'More than one Launch Proof workspace matches. Ask the user to pick one by name, then call again with its id as workspaceId.',

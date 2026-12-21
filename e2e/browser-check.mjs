@@ -14,6 +14,28 @@ try{
  const url='http://127.0.0.1:4178';
  await page.goto(url);
  await page.getByRole('heading',{name:'Launch Proof',exact:true}).waitFor();
+ // First-run guide: visible, skippable, remembered in the browser, reopenable, keyboard operable.
+ await page.getByRole('heading',{name:'What Launch Proof is for'}).waitFor();
+ await page.getByRole('button',{name:'Skip guide'}).focus();
+ await page.keyboard.press('Enter');
+ await page.getByRole('heading',{name:'What Launch Proof is for'}).waitFor({state:'detached'});
+ assert.equal(await page.evaluate(()=>document.activeElement.textContent),'Show guide again','focus moves to the reopen button');
+ await page.reload();
+ await page.getByRole('button',{name:'Show guide again'}).waitFor();
+ assert.equal(await page.getByRole('heading',{name:'What Launch Proof is for'}).count(),0,'skip is remembered after reload');
+ await page.getByRole('button',{name:'Show guide again'}).click();
+ await page.getByRole('heading',{name:'What Launch Proof is for'}).waitFor();
+ await page.evaluate(()=>localStorage.removeItem('lp-welcome-hidden'));
+ console.log('PASS first-run guide: skip, remembered, reopen, keyboard');
+ const blocked=await browser.newPage({viewport:{width:360,height:640}});
+ await blocked.addInitScript(()=>{Object.defineProperty(window,'localStorage',{get(){throw new Error('blocked')}})});
+ await blocked.goto(url);
+ await blocked.getByRole('heading',{name:'What Launch Proof is for'}).waitFor();
+ await blocked.getByRole('button',{name:'Skip guide'}).click();
+ await blocked.getByRole('button',{name:'Show guide again'}).waitFor();
+ assert.ok(await blocked.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),'guide fits a narrow frame');
+ await blocked.close();
+ console.log('PASS first-run guide works with blocked localStorage in a narrow frame');
  await page.getByLabel('Jira issue key or ID').fill('CN-1');
  await page.getByRole('button',{name:'Read Jira evidence'}).click();
  await page.getByText('Jira evidence received').waitFor();
@@ -72,9 +94,9 @@ try{
  // Simulate asynchronous backend invalidation while detail is open.
  await page.evaluate(()=>{window.__lpTestState.postponed=true});
  await page.getByRole('button',{name:'Refresh claim list'}).click();
- await page.getByRole('button',{name:/CSV and PDF exports.*FAIL/}).waitFor();
+ await page.getByRole('button',{name:/CSV and PDF exports.*Jira changed/}).waitFor();
  const article=page.locator('article.notice');
- await article.getByText('Evidence FAIL',{exact:true}).waitFor({timeout:3000});
+ await article.getByText('Jira changed',{exact:true}).waitFor({timeout:3000});
  console.log('PASS refresh keeps open detail synchronized with current evidence');
  await page.getByText('Revise claim',{exact:true}).click();
  await page.getByLabel('Revised wording').fill('CSV export is available at launch.');
@@ -120,7 +142,7 @@ try{
  await reviewer.getByText('Saved: APPROVED / PASS').waitFor();
  await reviewer.evaluate(()=>{window.__lpTestState.postponed=true});
  await reviewer.getByRole('button',{name:'Refresh claim list'}).click();
- await review.getByText('NEEDS REVIEW',{exact:true}).waitFor();
+ await review.getByText('Held',{exact:true}).first().waitFor();
  await review.getByText('Approval history',{exact:true}).click();
  await review.getByText(/Automatic monitor/).waitFor();
  assert.equal(await review.getByRole('button',{name:'Approve',exact:true}).count(),0);

@@ -22,6 +22,9 @@ Launch Proof is a single Forge app (`nodejs22.x` runtime) with a Custom UI front
 - `monitor.mjs` invalidates approvals when evidence breaks. It never writes to Jira and never re-approves.
 - `release-slip-rehearsal.mjs`, `release-slip-pairs.mjs` and `rovo-contingency-plan.mjs` simulate one or two issues leaving the release, in memory only.
 - `rovo-launch-copy.mjs` and `send-copy-batch.mjs` back the Rovo action. Returned wording is quoted, never generated.
+- `rovo-claim-tools.mjs` backs the read-only actions find-claims-at-risk, explain-hold, draft-review-request, can-i-promise (also used by the `launch-claim-checker` Rovo skill in `skills/`) and the Confluence release-notes check. It uses a read-only storage view, so it never writes. Evidence reads stop at 12 s and the whole action by 20 s, inside Forge's 25 s limit.
+- `rovo-sample.mjs` builds an in-memory SAMPLE workspace for sites with no workspace, so Rovo answers are clearly labelled sample data. It never touches tenant storage or Jira.
+- `issue-dependents.mjs` counts approved claims that depend on a Jira issue for the issue panel.
 - `launch-send-check.mjs`, `check-inbox.mjs` and `check-approved-email.mjs` are the Inbox Proof comparison engine, shared with the browser.
 - `forge-repository.mjs` stores claims in a Forge custom entity (`lp-claim`) with indexes by workspace and by up to five linked issues. Claim history is capped at 120 KB and rejects oversize writes instead of truncating.
 - `cloud-validation.mjs` is a diagnostic that only runs in the DEVELOPMENT environment for one configured account. It always denies in staging and production.

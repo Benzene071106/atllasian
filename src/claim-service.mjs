@@ -9,7 +9,7 @@ const ensure = (condition, message) => { if (!condition) throw new Error(message
 const safeId = value => typeof value === 'string' && /^[a-zA-Z0-9_-]{1,100}$/.test(value);
 const unique = values => [...new Set(values)];
 const summary = claim => ({ id:claim.id,workspaceId:claim.workspaceId,wording:claim.wording,version:claim.version,revisionNumber:claim.revisionNumber,approvalState:claim.approvalState,verificationState:claim.verification.state,updatedAt:claim.updatedAt,...(claim.fallbackFor?{fallbackFor:claim.fallbackFor,...(claim.fallbackEmail?{fallbackEmail:claim.fallbackEmail}:{})}:{}) });
-const fallbackId = (id, revision) => 'fallback-' + createHash('sha256').update(id + ':' + revision).digest('hex');
+export const fallbackId = (id, revision) => 'fallback-' + createHash('sha256').update(id + ':' + revision).digest('hex');
 const evidenceKey = ({issueId,field,expected}) => JSON.stringify([issueId,field,expected]);
 function retainsFewerIssues(primary, requirements) {
   const retained = new Set(requirements.map(item => item.issueId));

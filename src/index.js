@@ -1,5 +1,7 @@
 import ResolverImport from '@forge/resolver';
 import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
+import { createClaimTools, storageToText, readOnlyRepository } from './rovo-claim-tools.mjs';
+import { sampleServices } from './rovo-sample.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -7,6 +9,7 @@ import { createForgeRepository } from './forge-repository.mjs';
 import { createWorkspaceService } from './workspace-service.mjs';
 import { createClaimService } from './claim-service.mjs';
 import { changedIssue, createMonitor } from './monitor.mjs';
+import { countApprovedDependents } from './issue-dependents.mjs';
 
 import {validationAllowed,runCloudValidation} from './cloud-validation.mjs';
 
@@ -24,6 +27,18 @@ async function readPage(id){
   });}catch{return null;}
 }
 export const rovoLaunchCopy = createLaunchCopyAction(services);
+const requestChangelog=(id,startAt,maxResults)=>api.asUser().requestJira(route`/rest/api/3/issue/${id}/changelog?startAt=${startAt}&maxResults=${maxResults}`,{headers:{Accept:'application/json'}});
+const readRepository=readOnlyRepository(repository);
+const claimTools=createClaimTools(context=>{
+  const actorId=context?.accountId;
+  if(!actorId)throw Error('Authentication required');
+  return {workspaces:createWorkspaceService({repository:readRepository,actorId,readPage}),repository:readRepository,requestIssue,requestChangelog};
+},{sample:sampleServices});
+export const rovoFindClaimsAtRisk=claimTools.findClaimsAtRisk;
+export const rovoExplainHold=claimTools.explainHold;
+export const rovoDraftReviewRequest=claimTools.draftReviewRequest;
+export const rovoCanIPromise=claimTools.canPromise;
+export const rovoCheckText=claimTools.checkText;
 
 function services(context){
   const actorId=context?.accountId;
@@ -78,6 +93,23 @@ define('myWorkspaces',(s,p)=>s.workspaces.mine({pageId:typeof p.pageId==='string
 define('listClaimIds',async(s,p)=>{await s.workspaces.get(p.workspaceId);return repository.listClaimIds(p.workspaceId,typeof p.cursor==='string'&&p.cursor.length<2048?p.cursor:undefined);});
 define('createClaim',async(s,p)=>{const w=await s.workspaces.get(p.workspaceId);return s.claims.create({...p,requirements:requirementsFor(w,p.requirements)});});
 define('getClaim',(s,p)=>s.claims.get(p));
+// Issue ID comes from the Forge panel context, never the payload.
+define('issueDependents',s=>{
+  const id=s.extension?.issue?.id;
+  if(s.extension?.type!=='jira:issuePanel'||typeof id!=='string'&&typeof id!=='number')throw Error('Invalid Jira issue ID');
+  return countApprovedDependents(readRepository,String(id));
+});
+// Page ID comes from the Forge content action context, never the payload.
+define('releaseNotesCheck',async(s,p)=>{
+  const pageId=s.extension?.content?.id;
+  if(s.extension?.type!=='confluence:contentAction'||typeof pageId!=='string'||!/^\d{1,32}$/.test(pageId))throw Error('Confluence page unavailable');
+  const text=await withDeadline(async()=>{
+    const r=await api.asUser().requestConfluence(route`/wiki/api/v2/pages/${pageId}?body-format=storage`,{headers:{Accept:'application/json'}});
+    if(!r.ok)throw Error('Confluence page unavailable');
+    return storageToText((await r.json())?.body?.storage?.value??'');
+  });
+  return claimTools.checkText({workspaceId:typeof p.workspaceId==='string'?p.workspaceId:undefined,text},{accountId:s.actorId});
+});
 define('listRehearsalIssues',(s,p)=>s.claims.listRehearsalIssues(p));
 define('compareReleaseSlips',async(s,{workspaceId,claimId})=>{
   const {pageId}=await s.workspaces.get(workspaceId);
