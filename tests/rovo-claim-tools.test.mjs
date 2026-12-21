@@ -148,3 +148,27 @@ test('storage text keeps sentences across inline tags and decodes entities', () 
   assert.equal(normalizeText(storageToText('<p>A&amp;B “ok”</p><p>x<em>y</em></p>')), 'a&b "ok" xy');
   assert.equal(storageToText('&amp;lt;'), '&lt;');
 });
+
+test('can-i-promise says yes only for exact approved wording with matching Jira evidence', async () => {
+  const f = await fixture();
+  const yes = await f.tools.canPromise({ promise: '  dark mode ships on launch day ' }, ctx);
+  assert.equal(yes.answer, 'YES');
+  assert.equal(yes.canPromise, true);
+  assert.equal(yes.approvedWording, 'Dark mode ships on launch day.');
+  assert.match(yes.finalStep, /Inbox Proof/);
+  f.release[200] = '21';
+  const held = await f.tools.canPromise({ promise: 'PDF export ships on launch day.' }, ctx);
+  assert.equal(held.answer, 'NO');
+  assert.equal(held.approvedWording, undefined);
+  assert.equal(held.risk, 'HELD');
+  assert.deepEqual(held.failures.map(x => x.issueKey), ['CN-2']);
+  assert.match(held.nextAction, /check-launch-copy/);
+  const draft = await f.tools.canPromise({ promise: 'Draft promise.' }, ctx);
+  assert.equal(draft.canPromise, false);
+  const near = await f.tools.canPromise({ promise: 'Dark mode will ship next week' }, ctx);
+  assert.equal(near.canPromise, false);
+  assert.deepEqual(near.closestApprovedWording.map(c => c.wording), ['Dark mode ships on launch day.']);
+  assert.equal((await f.tools.canPromise({}, ctx)).status, 'HOLD');
+  assert.equal((await f.tools.canPromise({ promise: 'x' }, {})).status, 'HOLD');
+  assert.deepEqual(f.writes, []);
+});

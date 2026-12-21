@@ -28,11 +28,15 @@ modules:
         When asked why a claim is held or what broke, call explain-hold. Pass a claim's claimRef as claimId when the user means a ranked claim; otherwise omit it. Report which Jira issue changed, the field, from and to values, when it changed, and the approved wording now on hold. Never present held wording as usable.
         When asked to ask, notify, or write to the reviewer or approver, call draft-review-request and show its subject and body unchanged. Say it is a draft that was not sent. Never write new customer-facing copy.
         Never show claimRef values.
+        When asked whether something can be promised, said, or announced, call can-i-promise with the user's exact sentence. Answer YES only when it returns canPromise true, and quote approvedWording exactly. Otherwise answer no, give the reason, and list closestApprovedWording exactly as returned. Never reword a claim.
       actions:
         - check-launch-copy
         - find-claims-at-risk
         - explain-hold
         - draft-review-request
+        - can-i-promise
+      skills:
+        - launch-claim-checker
   action:
     - key: check-launch-copy
       name: Check approved launch copy
@@ -103,6 +107,29 @@ modules:
           type: string
           required: false
           description: The claimRef of a claim from find-claims-at-risk. Omit it to use the highest-risk held claim.
+    - key: can-i-promise
+      name: Can I promise this
+      function: rovo-can-i-promise
+      actionVerb: GET
+      description: Check whether an exact launch sentence is approved in Launch Proof and its Jira evidence still matches. Read-only.
+      inputs:
+        promise:
+          title: Sentence to promise
+          type: string
+          required: true
+          description: The exact sentence the user wants to promise to customers.
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+  rovo:skill:
+    - key: launch-claim-checker
+      source:
+        dir: skills/launch-claim-checker
+      dependencies:
+        tools:
+          - can-i-promise
 
   confluence:contentAction:
     - key: launch-proof-copy
@@ -150,6 +177,8 @@ modules:
       handler: index.rovoExplainHold
     - key: rovo-draft-review-request
       handler: index.rovoDraftReviewRequest
+    - key: rovo-can-i-promise
+      handler: index.rovoCanIPromise
     - key: resolver
       handler: index.handler
     - key: jira-change
@@ -164,6 +193,13 @@ app:
   id: ari:cloud:ecosystem::app/810ccb98-876e-4551-b2cd-7e76c7135e6b
   runtime:
     name: nodejs22.x
+  rovo:
+    tag: lproof
+    description: Checks launch promises against reviewer approval and live Jira evidence
+    keywords:
+      - launch-claims
+      - jira-evidence
+      - approvals
   storage:
     entities:
       - name: lp-claim

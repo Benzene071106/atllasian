@@ -177,6 +177,35 @@ export function createClaimTools(services) {
       };
     }),
     explainHold: guard((ctx, p) => explain(ctx, p.claimId)),
+    // Answers "Can I promise X?" Yes only for exact approved wording whose live Jira evidence still matches.
+    canPromise: guard(async (ctx, p) => {
+      if (typeof p.promise !== 'string' || !p.promise.trim() || p.promise.length > 2000) return { status: 'HOLD', reason: 'Say the exact sentence you want to promise.' };
+      const want = normalizeText(p.promise).replace(/[.!]+$/, '');
+      const claims = await rank(ctx);
+      const ok = c => ['COVERED', 'AT_RISK'].includes(c.risk);
+      const exact = claims.find(c => normalizeText(c.wording).replace(/[.!]+$/, '') === want);
+      const base = { workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), readOnly: true,
+        finalStep: 'Before sending, run Inbox Proof on the exact queued email.' };
+      if (exact) return { ...base, answer: ok(exact) ? 'YES' : 'NO', canPromise: ok(exact),
+        ...(ok(exact) ? { approvedWording: exact.wording } : { claimLabel: exact.claimLabel }),
+        risk: exact.risk, issueKeys: exact.issueKeys,
+        failures: exact.failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })),
+        reason: ok(exact) ? 'This exact wording is approved and its Jira evidence matches now.'
+          : exact.risk === 'HELD' ? 'This wording was approved, but its Jira evidence changed. It is held.' : NEXT[exact.risk],
+        nextAction: ok(exact) ? (exact.risk === 'AT_RISK' ? NEXT.AT_RISK : 'None.') : exact.risk === 'HELD' && exact.hasApprovedFallback
+          ? 'Call check-launch-copy to see whether the approved fallback is usable now.' : NEXT[exact.risk] };
+      const words = t => new Set(normalizeText(t).match(/[\p{L}\p{N}]{4,}/gu) ?? []);
+      const asked = words(p.promise);
+      const closest = claims.filter(ok).map(c => {
+        const w = words(c.wording); let shared = 0; for (const x of asked) if (w.has(x)) shared++;
+        return { c, score: asked.size ? shared / asked.size : 0 };
+      }).filter(x => x.score > 0).sort((a, b) => b.score - a.score).slice(0, 3);
+      return { ...base, answer: 'NO', canPromise: false,
+        reason: 'No approved claim has this exact wording. Do not promise it unless a reviewer approves it in Launch Proof.',
+        closestApprovedWording: closest.map(({ c }) => ({ wording: c.wording, issueKeys: c.issueKeys })),
+        nextAction: closest.length ? 'Use one of the approved sentences exactly, or register the new wording as a claim for review.'
+          : 'Register the wording as a claim in Launch Proof and get reviewer approval.' };
+    }),
     // Finds exact claim wording in release notes text and says whether each one may stay.
     checkText: guard(async (ctx, p) => {
       if (typeof p.text !== 'string') return { status: 'HOLD', reason: 'The page text could not be read.' };

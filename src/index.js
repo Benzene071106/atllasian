@@ -31,6 +31,7 @@ const claimTools=createClaimTools(context=>({...services(context),repository,req
 export const rovoFindClaimsAtRisk=claimTools.findClaimsAtRisk;
 export const rovoExplainHold=claimTools.explainHold;
 export const rovoDraftReviewRequest=claimTools.draftReviewRequest;
+export const rovoCanIPromise=claimTools.canPromise;
 
 function services(context){
   const actorId=context?.accountId;
