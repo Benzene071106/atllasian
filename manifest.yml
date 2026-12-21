@@ -24,8 +24,15 @@ modules:
         Explain fallback wording and the changed Jira evidence when the action returns it.
         If approvedEmail is present, quote its exact subject and hidden preview separately. Do not infer missing fields.
         If asked whether the email can be sent now, begin with "No, run Inbox Proof on the exact queued email". A rehearsal, an approved claim, and an approved fallback never clear an email to send.
+        When asked which claims are at risk, most likely to slip, or need attention, call find-claims-at-risk. Report claims in rank order with risk, claimLabel, issue keys, the change, and nextAction. claimLabel identifies a claim; it is never sendable copy.
+        When asked why a claim is held or what broke, call explain-hold. Pass a claim's claimRef as claimId when the user means a ranked claim; otherwise omit it. Report which Jira issue changed, the field, from and to values, when it changed, and the approved wording now on hold. Never present held wording as usable.
+        When asked to ask, notify, or write to the reviewer or approver, call draft-review-request and show its subject and body unchanged. Say it is a draft that was not sent. Never write new customer-facing copy.
+        Never show claimRef values.
       actions:
         - check-launch-copy
+        - find-claims-at-risk
+        - explain-hold
+        - draft-review-request
   action:
     - key: check-launch-copy
       name: Check approved launch copy
@@ -53,6 +60,49 @@ modules:
           type: string
           required: false
           description: Use all for a contingency review of single and paired slips. Omit slipIssueKey in this mode.
+    - key: find-claims-at-risk
+      name: Find claims at risk
+      function: rovo-find-claims-at-risk
+      actionVerb: GET
+      description: Rank the launch claims in the user's Launch Proof workspace by risk from live Jira evidence. Read-only.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+    - key: explain-hold
+      name: Explain a held claim
+      function: rovo-explain-hold
+      actionVerb: GET
+      description: Explain which Jira change held an approved launch claim, when it changed, and which approved wording is on hold. Read-only.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+        claimId:
+          title: Claim reference
+          type: string
+          required: false
+          description: The claimRef of a claim from find-claims-at-risk. Omit it to explain the highest-risk held claim.
+    - key: draft-review-request
+      name: Draft a review request
+      function: rovo-draft-review-request
+      actionVerb: GET
+      description: Draft a note asking the reviewer to re-check a held claim. Never sends anything and writes no new launch copy.
+      inputs:
+        workspaceId:
+          title: Launch Proof workspace ID
+          type: string
+          required: false
+          description: Only the id of a workspace the user picked by name from a previous result. Omit it otherwise.
+        claimId:
+          title: Claim reference
+          type: string
+          required: false
+          description: The claimRef of a claim from find-claims-at-risk. Omit it to use the highest-risk held claim.
 
   confluence:contentAction:
     - key: launch-proof-copy
@@ -88,6 +138,12 @@ modules:
   function:
     - key: rovo-launch-copy
       handler: index.rovoLaunchCopy
+    - key: rovo-find-claims-at-risk
+      handler: index.rovoFindClaimsAtRisk
+    - key: rovo-explain-hold
+      handler: index.rovoExplainHold
+    - key: rovo-draft-review-request
+      handler: index.rovoDraftReviewRequest
     - key: resolver
       handler: index.handler
     - key: jira-change

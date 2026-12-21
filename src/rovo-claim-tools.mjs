@@ -1,0 +1,202 @@
+// Read-only Rovo actions: rank claims by risk, explain a hold, draft a reviewer note.
+// Nothing here writes to Jira, Confluence, or app storage, and nothing is sent.
+import { collectEvidence, withDeadline } from './jira.mjs';
+import { verify } from './verification.mjs';
+import { fallbackId } from './claim-service.mjs';
+
+const safeId = v => typeof v === 'string' && /^[\w-]{1,100}$/.test(v);
+const RISKS = ['HELD', 'UNVERIFIED', 'AT_RISK', 'NEEDS_APPROVAL', 'COVERED'];
+const NEXT = {
+  HELD: 'Ask the reviewer to re-approve, revise, or use an approved fallback.',
+  UNVERIFIED: 'Check that the Jira issues still exist and you can open them.',
+  AT_RISK: 'Add a fallback claim with fewer Jira issues and get it approved.',
+  NEEDS_APPROVAL: 'Submit the claim and get independent reviewer approval.',
+  COVERED: 'No action. An approved fallback covers a release slip.'
+};
+const label = text => (text.length > 120 ? text.slice(0, 117) + '…' : text);
+
+function describe(failure, issue) {
+  if (failure.field === 'status') return `status is now "${issue?.statusName ?? 'unknown'}", not the approved status`;
+  const names = issue?.fixVersions?.map(v => v.name) ?? [];
+  return `removed from the target release (now ${names.length ? names.join(', ') : 'no release'})`;
+}
+
+// Latest Jira change to the field that broke, from the issue changelog.
+export function lastFieldChange(histories, field) {
+  const ids = field === 'status' ? ['status'] : ['fixVersions', 'Fix Version'];
+  let found = null;
+  for (const h of Array.isArray(histories) ? histories : []) {
+    for (const item of Array.isArray(h?.items) ? h.items : []) {
+      if (!ids.includes(item?.fieldId) && !ids.includes(item?.field)) continue;
+      if (typeof h.created === 'string' && (!found || h.created >= found.changedAt)) {
+        found = { changedAt: h.created, from: item.fromString ?? null, to: item.toString ?? null };
+      }
+    }
+  }
+  return found;
+}
+
+export function createClaimTools(services) {
+  async function open(payload, context) {
+    const accountId = context?.principal?.accountId ?? context?.accountId;
+    if (typeof accountId !== 'string' || !accountId) return { hold: { status: 'HOLD', reason: 'Rovo did not provide a signed-in user.' } };
+    if (payload?.workspaceId !== undefined && !safeId(payload.workspaceId)) return { hold: { status: 'HOLD', reason: 'Pick the workspace by name.' } };
+    if (payload?.claimId !== undefined && !safeId(payload.claimId)) return { hold: { status: 'HOLD', reason: 'Pick the claim from the ranked list.' } };
+    const s = services({ accountId });
+    let workspaceId = payload?.workspaceId;
+    if (workspaceId === undefined) {
+      const mine = await s.workspaces.mine({});
+      if (mine.length !== 1) {
+        return { hold: mine.length
+          ? { status: 'HOLD', reason: 'More than one Launch Proof workspace matches. Ask the user to pick one by name, then call again with its id as workspaceId.',
+              workspaces: mine.slice(0, 10).map(({ id, name }) => ({ id, name })) }
+          : { status: 'HOLD', reason: 'No Launch Proof workspace is available to this user. Open Launch Proof in Confluence first.' } };
+      }
+      workspaceId = mine[0].id;
+    }
+    const w = await s.workspaces.get(workspaceId);
+    const requests = new Map();
+    const readEvidence = id => {
+      if (!requests.has(id)) requests.set(id, Promise.resolve().then(() => s.requestIssue(id)).then(async r => {
+        const body = r.ok ? await r.json() : null;
+        return { ok: r.ok, status: r.status, json: async () => body };
+      }));
+      return requests.get(id);
+    };
+    return { s, w, readEvidence, deadline: Date.now() + 12000 };
+  }
+
+  async function assess({ s, w, readEvidence, deadline }, c) {
+    let evidence = new Map();
+    try { evidence = await collectEvidence(readEvidence, c.requirements, { deadline }); } catch {}
+    const live = verify(c.requirements, evidence);
+    const approval = c.approvals.findLast(d => d.decision === 'APPROVE' && d.revisionNumber === c.revisionNumber);
+    const wasApproved = Boolean(approval) && ['APPROVED', 'NEEDS_REVIEW'].includes(c.approvalState);
+    const fb = await s.repository.getClaim(w.id, fallbackId(c.id, c.revisionNumber)).catch(() => null);
+    const hasApprovedFallback = fb?.approvalState === 'APPROVED' && fb.fallbackFor?.claimId === c.id && fb.fallbackFor.revision === c.revisionNumber;
+    const failures = live.results.filter(r => r.state === 'FAIL').map(r => {
+      const field = c.requirements.find(q => q.id === r.requirementId)?.field;
+      const issue = evidence.get(r.issueId);
+      return { issueId: r.issueId, issueKey: issue?.key ?? null, field, change: describe({ field }, issue) };
+    });
+    const risk = live.state === 'FAIL' && wasApproved ? 'HELD'
+      : live.state !== 'PASS' ? (live.state === 'FAIL' ? 'NEEDS_APPROVAL' : 'UNVERIFIED')
+      : c.approvalState !== 'APPROVED' ? 'NEEDS_APPROVAL'
+      : hasApprovedFallback ? 'COVERED' : 'AT_RISK';
+    return {
+      claimRef: c.id, risk, claimLabel: label(c.wording),
+      issueKeys: [...new Set([...evidence.values()].map(i => i.key))].sort(),
+      dependencies: new Set(c.requirements.map(r => r.issueId)).size,
+      hasApprovedFallback, failures, nextAction: NEXT[risk],
+      approval: wasApproved ? { wording: approval.wording, approvedAt: approval.at } : null,
+      heldAt: c.audit.findLast(a => a.after === 'NEEDS_REVIEW')?.at ?? null
+    };
+  }
+
+  async function rank(ctx) {
+    const out = [];
+    let cursor;
+    for (let page = 0; page < 3 && Date.now() < ctx.deadline; page++) {
+      const { ids, nextCursor } = await ctx.s.repository.listClaimIds(ctx.w.id, cursor);
+      for (const id of ids) {
+        const c = await ctx.s.repository.getClaim(ctx.w.id, id).catch(() => null);
+        if (!c || c.fallbackFor || c.approvalState === 'ARCHIVED') continue;
+        out.push(await assess(ctx, c));
+      }
+      if (!(cursor = nextCursor)) break;
+    }
+    return out.sort((a, b) => RISKS.indexOf(a.risk) - RISKS.indexOf(b.risk) || b.dependencies - a.dependencies);
+  }
+
+  async function pickHeld(ctx, claimId) {
+    if (claimId === undefined) return (await rank(ctx)).find(c => c.risk === 'HELD') ?? null;
+    const c = await ctx.s.repository.getClaim(ctx.w.id, claimId);
+    if (!c || c.workspaceId !== ctx.w.id || c.fallbackFor || c.approvalState === 'ARCHIVED') throw Error('Claim not accessible');
+    return assess(ctx, c);
+  }
+
+  async function explain(ctx, claimId) {
+    const claim = await pickHeld(ctx, claimId);
+    if (!claim || claim.risk !== 'HELD') {
+      return { status: 'NO_HOLD', reason: claim ? 'This claim is not held right now.' : 'No claim in this workspace is held right now.',
+        ...(claim ? { risk: claim.risk, nextAction: claim.nextAction } : {}) };
+    }
+    const changes = [];
+    for (const f of claim.failures) {
+      let jiraChange = null;
+      try {
+        jiraChange = await withDeadline(async () => {
+          const first = await ctx.s.requestChangelog(f.issueId, 0, 1);
+          if (!first.ok) return null;
+          const total = (await first.json())?.total;
+          const startAt = Number.isSafeInteger(total) ? Math.max(0, total - 50) : 0;
+          const page = await ctx.s.requestChangelog(f.issueId, startAt, 50);
+          return page.ok ? lastFieldChange((await page.json())?.values, f.field) : null;
+        });
+      } catch {}
+      changes.push({ issueKey: f.issueKey, field: f.field === 'status' ? 'Status' : 'Fix version', change: f.change,
+        changedAt: jiraChange?.changedAt ?? null, from: jiraChange?.from ?? null, to: jiraChange?.to ?? null });
+    }
+    return {
+      status: 'HELD', claimRef: claim.claimRef, checkedAt: new Date().toISOString(),
+      approvedWordingOnHold: claim.approval.wording, approvedAt: claim.approval.approvedAt,
+      heldInLaunchProofAt: claim.heldAt, changes, hasApprovedFallback: claim.hasApprovedFallback,
+      nextAction: claim.hasApprovedFallback
+        ? 'Call check-launch-copy to see whether the approved fallback is usable now.'
+        : NEXT.HELD,
+      jiraUnchanged: true
+    };
+  }
+
+  const guard = fn => async (payload, context) => {
+    try {
+      const ctx = await open(payload ?? {}, context);
+      return ctx.hold ?? await fn(ctx, payload ?? {});
+    } catch {
+      return { status: 'HOLD', reason: 'The workspace or its live evidence could not be verified.' };
+    }
+  };
+
+  return {
+    findClaimsAtRisk: guard(async ctx => {
+      const claims = await rank(ctx);
+      const counts = Object.fromEntries(RISKS.map(r => [r, claims.filter(c => c.risk === r).length]));
+      return {
+        status: claims.length ? 'CLAIMS_RANKED' : 'NO_CLAIMS', workspaceName: ctx.w.name, checkedAt: new Date().toISOString(), counts,
+        claims: claims.slice(0, 10).map(({ approval, heldAt, failures, ...c }, i) => ({ rank: i + 1, ...c,
+          failures: failures.map(({ issueKey, field, change }) => ({ issueKey, field, change })) })),
+        readOnly: true
+      };
+    }),
+    explainHold: guard((ctx, p) => explain(ctx, p.claimId)),
+    draftReviewRequest: guard(async (ctx, p) => {
+      const why = await explain(ctx, p.claimId);
+      if (why.status !== 'HELD') return { ...why, status: 'NOTHING_TO_REQUEST' };
+      const keys = [...new Set(why.changes.map(c => c.issueKey).filter(Boolean))];
+      const lines = why.changes.map(c => `- ${c.issueKey ?? 'A Jira issue'}: ${c.field.toLowerCase()} ${c.from && c.to ? `changed from "${c.from}" to "${c.to}"` : c.change}${c.changedAt ? ` on ${c.changedAt.slice(0, 10)}` : ''}.`);
+      const body = [
+        'Hi,',
+        '',
+        'Launch Proof is holding an approved launch claim because its Jira evidence changed.',
+        '',
+        `Approved wording on hold: "${why.approvedWordingOnHold}"`,
+        '',
+        'What changed in Jira:',
+        ...lines,
+        '',
+        why.hasApprovedFallback
+          ? 'An approved fallback exists for this claim. Please confirm it in Launch Proof before anything is sent.'
+          : 'There is no approved fallback yet.',
+        'Please open this claim in Launch Proof in Confluence to re-approve, revise, or archive it.',
+        '',
+        'Nothing has been sent and no Jira data was changed.'
+      ].join('\n');
+      return {
+        status: 'DRAFT_ONLY', sent: false, recipient: 'The workspace reviewer',
+        subject: `Launch Proof hold: review needed after ${keys.join(', ') || 'a Jira change'}`,
+        body, claimRef: why.claimRef,
+        note: 'Draft only. The user sends it from their own email or chat. It quotes only stored approved wording.'
+      };
+    })
+  };
+}

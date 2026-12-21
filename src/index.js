@@ -1,5 +1,6 @@
 import ResolverImport from '@forge/resolver';
 import { createLaunchCopyAction } from './rovo-launch-copy.mjs';
+import { createClaimTools } from './rovo-claim-tools.mjs';
 import api, { route, getAppContext } from '@forge/api';
 import { kvs, Filter, FilterConditions, WhereConditions } from '@forge/kvs';
 import { readIssue, withDeadline } from './jira.mjs';
@@ -24,6 +25,11 @@ async function readPage(id){
   });}catch{return null;}
 }
 export const rovoLaunchCopy = createLaunchCopyAction(services);
+const requestChangelog=(id,startAt,maxResults)=>api.asUser().requestJira(route`/rest/api/3/issue/${id}/changelog?startAt=${startAt}&maxResults=${maxResults}`,{headers:{Accept:'application/json'}});
+const claimTools=createClaimTools(context=>({...services(context),repository,requestIssue,requestChangelog}));
+export const rovoFindClaimsAtRisk=claimTools.findClaimsAtRisk;
+export const rovoExplainHold=claimTools.explainHold;
+export const rovoDraftReviewRequest=claimTools.draftReviewRequest;
 
 function services(context){
   const actorId=context?.accountId;

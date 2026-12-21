@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createClaimService } from '../src/claim-service.mjs';
+import { createClaimTools, lastFieldChange } from '../src/rovo-claim-tools.mjs';
+
+const keys = { 100: 'CN-1', 200: 'CN-2', 300: 'CN-3', 400: 'CN-4' };
+const reqs = ids => ids.flatMap(id => [
+  { id: 's' + id, issueId: id, field: 'status', expected: 'done' },
+  { id: 'v' + id, issueId: id, field: 'fixVersion', expected: '20' }]);
+
+async function fixture() {
+  const claims = new Map();
+  const w = { id: 'w', name: 'Q1 launch', pageId: '9', memberIds: ['a', 'r'], authorIds: ['a'], reviewerIds: ['r'] };
+  const release = { 100: '20', 200: '20', 300: '20', 400: '20' };
+  const writes = [];
+  const repository = {
+    async getWorkspace(id) { return id === 'w' ? structuredClone(w) : null; },
+    async getClaim(ws, id) { return structuredClone(claims.get(ws + ':' + id)); },
+    async insertClaim(c) { writes.push('insert'); claims.set(c.workspaceId + ':' + c.id, structuredClone(c)); return true; },
+    async compareAndSet(ws, id, v, c) { writes.push('cas'); claims.set(ws + ':' + id, structuredClone(c)); return true; },
+    async listClaimIds(ws) { return { ids: [...claims.values()].filter(c => c.workspaceId === ws).map(c => c.id), nextCursor: null }; }
+  };
+  const requestIssue = async id => ({ ok: true, status: 200, json: async () => ({ id, key: keys[id],
+    fields: { status: { id: 'done', name: 'Done' }, fixVersions: release[id] ? [{ id: release[id], name: release[id] === '20' ? 'v20' : 'v21' }] : [] } }) });
+  const changelogCalls = [];
+  const requestChangelog = async (id, startAt, max) => {
+    changelogCalls.push([id, startAt, max]);
+    return { ok: true, json: async () => ({ total: 2, values: [
+      { created: '2026-12-01T10:00:00Z', items: [{ fieldId: 'fixVersions', fromString: null, toString: 'v20' }] },
+      { created: '2026-12-20T09:30:00Z', items: [{ fieldId: 'fixVersions', fromString: 'v20', toString: 'v21' }] }] }) };
+  };
+  let n = 0;
+  const svc = actor => createClaimService({ repository, requestIssue, actorId: actor, newId: () => ['pdf', 'dark', 'draft'][n++], clock: () => '2026-12-10T00:00:00Z' });
+  const approve = async id => {
+    await svc('a').command({ workspaceId: 'w', claimId: id, action: 'SUBMIT', expectedVersion: 1 });
+    await svc('r').command({ workspaceId: 'w', claimId: id, action: 'APPROVE', expectedVersion: 2 });
+  };
+  await svc('a').create({ workspaceId: 'w', wording: 'PDF export ships on launch day.', requirements: reqs(['100', '200']) });
+  await svc('a').create({ workspaceId: 'w', wording: 'Dark mode ships on launch day.', requirements: reqs(['300', '400']) });
+  await svc('a').create({ workspaceId: 'w', wording: 'Draft promise.', requirements: reqs(['100']) });
+  await approve('pdf'); await approve('dark');
+  const fb = await svc('a').create({ workspaceId: 'w', wording: 'CSV export ships on launch day.', requirements: reqs(['100']), fallbackFor: { claimId: 'pdf', revision: 1 } });
+  await approve(fb.id);
+  writes.length = 0;
+  const workspaces = { mine: async () => [{ id: 'w', name: 'Q1 launch' }], get: async id => repository.getWorkspace(id) };
+  const tools = createClaimTools(({ accountId }) => { assert.equal(accountId, 'r'); return { workspaces, repository, requestIssue, requestChangelog }; });
+  return { tools, release, writes, changelogCalls, workspaces };
+}
+const ctx = { principal: { accountId: 'r' } };
+
+test('ranks held, at-risk and unapproved claims without typed IDs or writes', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  const r = await f.tools.findClaimsAtRisk({}, ctx);
+  assert.equal(r.status, 'CLAIMS_RANKED');
+  assert.equal(r.workspaceName, 'Q1 launch');
+  assert.deepEqual(r.claims.map(c => [c.claimRef, c.risk]), [['pdf', 'HELD'], ['dark', 'AT_RISK'], ['draft', 'NEEDS_APPROVAL']]);
+  assert.equal(r.claims[0].hasApprovedFallback, true);
+  assert.deepEqual(r.claims[0].failures, [{ issueKey: 'CN-2', field: 'fixVersion', change: 'removed from the target release (now v21)' }]);
+  assert.equal(r.counts.HELD, 1);
+  assert.equal(r.claims.some(c => c.claimRef.startsWith('fallback-')), false);
+  assert.deepEqual(f.writes, []);
+});
+
+test('a covered claim ranks below an uncovered one', async () => {
+  const f = await fixture();
+  const r = await f.tools.findClaimsAtRisk({}, ctx);
+  assert.deepEqual(r.claims.map(c => c.risk), ['AT_RISK', 'NEEDS_APPROVAL', 'COVERED']);
+});
+
+test('explain-hold names the Jira change, time and approved wording', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  const r = await f.tools.explainHold({}, ctx);
+  assert.equal(r.status, 'HELD');
+  assert.equal(r.approvedWordingOnHold, 'PDF export ships on launch day.');
+  assert.deepEqual(r.changes, [{ issueKey: 'CN-2', field: 'Fix version', change: 'removed from the target release (now v21)', changedAt: '2026-12-20T09:30:00Z', from: 'v20', to: 'v21' }]);
+  assert.equal(r.hasApprovedFallback, true);
+  assert.equal(r.jiraUnchanged, true);
+  assert.deepEqual(f.changelogCalls, [['200', 0, 1], ['200', 0, 50]]);
+  assert.deepEqual(f.writes, []);
+});
+
+test('explain-hold reports no hold when evidence passes', async () => {
+  const f = await fixture();
+  assert.equal((await f.tools.explainHold({}, ctx)).status, 'NO_HOLD');
+  const r = await f.tools.explainHold({ claimId: 'dark' }, ctx);
+  assert.equal(r.status, 'NO_HOLD');
+  assert.equal(r.risk, 'AT_RISK');
+});
+
+test('draft-review-request drafts from stored wording and never sends', async () => {
+  const f = await fixture();
+  f.release[200] = '21';
+  const r = await f.tools.draftReviewRequest({ claimId: 'pdf' }, ctx);
+  assert.equal(r.status, 'DRAFT_ONLY');
+  assert.equal(r.sent, false);
+  assert.match(r.subject, /CN-2/);
+  assert.match(r.body, /Approved wording on hold: "PDF export ships on launch day\."/);
+  assert.match(r.body, /CN-2: fix version changed from "v20" to "v21" on 2026-12-20/);
+  assert.match(r.body, /Nothing has been sent/);
+  assert.equal(r.body.includes('CSV export'), false, 'fallback wording is not copied into the note');
+  assert.deepEqual(f.writes, []);
+  assert.equal((await (await fixture()).tools.draftReviewRequest({}, ctx)).status, 'NOTHING_TO_REQUEST');
+});
+
+test('holds without a user, with bad IDs, for unknown claims, and asks to pick a workspace', async () => {
+  const f = await fixture();
+  for (const fn of ['findClaimsAtRisk', 'explainHold', 'draftReviewRequest']) {
+    assert.equal((await f.tools[fn]({}, {})).status, 'HOLD');
+    assert.equal((await f.tools[fn]({ claimId: '../x' }, ctx)).status, 'HOLD');
+  }
+  assert.equal((await f.tools.explainHold({ claimId: 'missing' }, ctx)).status, 'HOLD');
+  f.workspaces.mine = async () => [{ id: 'w', name: 'A' }, { id: 'v', name: 'B' }];
+  const pick = await f.tools.findClaimsAtRisk({}, ctx);
+  assert.deepEqual(pick.workspaces.map(w => w.name), ['A', 'B']);
+  assert.equal((await f.tools.findClaimsAtRisk({ workspaceId: 'w' }, ctx)).status, 'CLAIMS_RANKED');
+  f.workspaces.get = async () => { throw Error('Workspace not accessible'); };
+  assert.equal((await f.tools.findClaimsAtRisk({ workspaceId: 'v' }, ctx)).status, 'HOLD');
+});
+
+test('lastFieldChange picks the newest matching history item', () => {
+  const h = [{ created: '2026-12-02', items: [{ fieldId: 'status', fromString: 'To Do', toString: 'Done' }] },
+    { created: '2026-12-05', items: [{ field: 'summary' }] },
+    { created: '2026-12-04', items: [{ fieldId: 'status', fromString: 'Done', toString: 'In Progress' }] }];
+  assert.deepEqual(lastFieldChange(h, 'status'), { changedAt: '2026-12-04', from: 'Done', to: 'In Progress' });
+  assert.equal(lastFieldChange(h, 'fixVersion'), null);
+  assert.equal(lastFieldChange(null, 'status'), null);
+});
